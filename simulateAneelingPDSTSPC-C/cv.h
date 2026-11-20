@@ -33,11 +33,55 @@ int trocarRecursosCV(const Instancia *inst, const Solucao *atual, Solucao *vizin
 int reconstruirParcialCV(const Instancia *inst, const Solucao *atual, Solucao *vizinho,
                         double fracaoMinima, double fracaoMaxima);
 
+typedef struct ResultadoRegretCV {
+    int removidos, removidosCaminhao, removidosDrones, inseridos;
+    int paraDrones, paraCaminhao, primeiroCliente, primeirasOpcoes;
+    double primeiroRegret;
+    unsigned long long avaliacoes, hashRemocao;
+    bool mudou, interrompida;
+} ResultadoRegretCV;
+/* Remove 2..5 missoes tardias/com espera, preserva atribuicao e rota.
+ * Reinsere em todos os slots e k viaveis; deadline atomico, sem B&B extra. */
+int perturbarBlocoDroneCV(const Instancia *, const Solucao *, Solucao *,
+                         double prazo, ResultadoRegretCV *);
+/* Mesma distribuicao de remocao parcial da base. Reparo por ordem aleatoria
+ * (regret=false) ou regret-2 entre recursos (regret=true). Alternativas iguais:
+ * melhor insercao no caminhao; drones em inicio/fim/slot aleatorio, todos k.
+ * Prioriza cliente com unica opcao, depois maior diferenca de makespan.
+ * Deadline absoluto cooperativo; devolve copia da origem se reparo incompleto. */
+int reconstruirParcialRegretCV(const Instancia *, const Solucao *, Solucao *,
+                              double minimo, double maximo, bool regret,
+                              double prazo, ResultadoRegretCV *);
+
 /* Requer solucao previamente alocada por alocarSolucao para esta instancia.
  * Constroi rota por vizinho mais proximo e melhora por 2-opt, sem missoes
  * de drones. Preserva a rota por indice caso ela seja melhor; avalia ao final.
  * Retorna 1 no sucesso; 0 na falha, com makespan INFINITY. */
 int construirSolucaoInicial(const Instancia *inst, Solucao *solucao);
+
+/* Double-bridge A|B|C|D|E -> A|D|C|B|E, seguido de ate dois passes 2-opt.
+ * Requer oito clientes no caminhao e buffers independentes previamente alocados.
+ * Preserva atribuicao e cronograma dos drones; recalcula e valida a solucao.
+ * A entrada nao e alterada. Retorna 0 se inviavel/entrada invalida. */
+int perturbarDoubleBridgeCV(const Instancia *inst, const Solucao *atual, Solucao *saida);
+
+typedef struct ResultadoPerturbacaoRecursos {
+    int selecionados, paraDrones, paraCaminhao;
+    unsigned long long avaliacoesInsercao;
+    bool mudou, interrompida;
+} ResultadoPerturbacaoRecursos;
+/* Remove 2..4 clientes elegiveis (grupos completos de coordenadas podem exceder
+ * quatro). Insere nos drones testando todos os slots e k viaveis, por makespan.
+ * Compara tambem retorno de um cliente original dos drones ao caminhao.
+ * Prazo absoluto cooperativo em relogioSA(), zero desativa. Publica apenas
+ * candidatos completos; sem candidato, devolve copia da entrada. Reparo 2-opt.
+ * Retorna 0 em erro; entrada e buffers da saida devem ser independentes. */
+int perturbarRecursosCV(const Instancia *, const Solucao *, Solucao *, double prazo,
+                       ResultadoPerturbacaoRecursos *);
+/* Mesmo reparo, sem cenario compensatorio: nunca devolve cliente dos drones
+ * ao caminhao. Os clientes originais dos drones permanecem atribuidos a eles. */
+int perturbarCaminhaoParaDronesCV(const Instancia *, const Solucao *, Solucao *,
+                                 double prazo, ResultadoPerturbacaoRecursos *);
 
 /* Requer atual escalonada e avaliada, e ambas alocadas para esta instancia.
  * Instancia e solucao atual nao podem ter sido editadas desde a avaliacao.

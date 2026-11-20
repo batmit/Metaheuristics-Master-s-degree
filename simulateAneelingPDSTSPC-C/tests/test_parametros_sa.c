@@ -7,6 +7,8 @@ int main(void)
 {
     ParametrosSA padrao = parametrosSARapido();
     assert(padrao.gamma == 0.8 && padrao.saMax == 500);
+    assert(padrao.perturbacaoCaminhao == 8 && padrao.niveisPerturbacao == 20);
+    assert(padrao.maxPerturbacoes == 2 && padrao.gatilhoFracaoT0 == .15);
     assert(validarParametrosSA(&padrao));
     assert(!validarParametrosSA(NULL));
     ParametrosSA p = padrao;

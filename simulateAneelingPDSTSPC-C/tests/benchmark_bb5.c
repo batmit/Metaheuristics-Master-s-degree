@@ -16,6 +16,7 @@ int main(int argc,char **argv) {
     if(!lerTemposDrone(path,&in)) return 4;
     alocarSolucao(&in,&s);if(!construirSolucaoInicial(&in,&s)) return 5;
     ParametrosSA p=parametrosSARapido();EstatisticasSA e;
+    p.perturbacaoCaminhao=0; /* Controle historico anterior ao regret-2 padrao. */
     p.estatisticas=&e;p.estagnacaoRecursoBB=variante?5:0;p.limiteSegundos=segundos;
     p.apenasGargaloBBCaminhao=variante==2;
     if(avaliacoes>0) {

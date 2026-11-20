@@ -1283,6 +1283,38 @@ static void polirRotaReconstrucaoCV(const Instancia *inst,Solucao *s)
 }
 
 /* Prepara uma copia e os vetores auxiliares de um movimento composto. */
+int perturbarDoubleBridgeCV(const Instancia *inst,const Solucao *a,Solucao *b)
+{
+    if(!inst || !a || !b || a==b || !a->avaliacaoValida || a->numMissoesCaminhao<8 ||
+       !b->missaoCaminhao || !b->missaoDrone || !b->prefixosDrone ||
+       a->missaoCaminhao==b->missaoCaminhao || a->missaoDrone==b->missaoDrone) return 0;
+    int n=a->numMissoesCaminhao,cortes[4];
+    /* Escolha uniforme entre cortes separados por pelo menos duas visitas.
+     * q[0]<...<q[3] em 1..n-4; cortes[i]=q[i]+i. */
+    for(int i=0;i<4;i++) {
+        int q,novo;
+        do {
+            q=1+rand()%(n-4);novo=1;
+            for(int j=0;j<i;j++) if(cortes[j]==q) novo=0;
+        } while(!novo);
+        cortes[i]=q;
+    }
+    for(int i=1;i<4;i++) {
+        int q=cortes[i],j=i;
+        while(j>0 && cortes[j-1]>q) {cortes[j]=cortes[j-1];j--;}
+        cortes[j]=q;
+    }
+    for(int i=0;i<4;i++) cortes[i]+=i;
+    copiarDecisoesCV(a,b);
+    int ini[5]={0,cortes[2],cortes[1],cortes[0],cortes[3]};
+    int fim[5]={cortes[0],cortes[3],cortes[2],cortes[1],n};
+    int destino=0;
+    for(int bloco=0;bloco<5;bloco++)
+        for(int i=ini[bloco];i<fim[bloco];i++) b->missaoCaminhao[destino++]=a->missaoCaminhao[i];
+    polirRotaReconstrucaoCV(inst,b);
+    return escalonarMissoesDrone(inst,b) && calcularMakespan(inst,b);
+}
+
 static int prepararMacroCV(const Instancia *inst,const Solucao *a,Solucao *b,
                           Solucao *teste,Solucao *melhor)
 {
@@ -1442,5 +1474,377 @@ int reconstruirParcialCV(const Instancia *inst,const Solucao *atual,Solucao *s,
     ok=escalonarMissoesDrone(inst,s)&&calcularMakespan(inst,s);
 fim:
     free(removidos);free(lista);liberarSolucao(&teste);liberarSolucao(&melhor);return ok;
+}
+
+/* Tempo da rota eliminando os marcados e, opcionalmente, uma coordenada. */
+static double rotaSemGrupoCV(const Instancia *in,const Solucao *a,const bool *rem,
+                            int ancora)
+{
+    int anterior=0;double total=0;
+    for(int i=0;i<a->numMissoesCaminhao;i++) {
+        int j=a->missaoCaminhao[i].n;
+        if(rem[j] || (ancora>0 && in->clientes[j].x==in->clientes[ancora].x &&
+                     in->clientes[j].y==in->clientes[ancora].y)) continue;
+        total+=tempoTrecho(in,anterior,j);anterior=j;
+    }
+    return total+tempoTrecho(in,anterior,0);
+}
+
+/* Reinsercao exaustiva local, sempre pelo makespan do cronograma completo
+ * da atribuicao parcial. -1 significa prazo, 0 erro, 1 cliente inserido. */
+static int inserirDronePerturbacaoCV(const Instancia *in,Solucao *s,Solucao *teste,
+                                    Solucao *melhor,int cliente,double prazo,
+                                    ResultadoPerturbacaoRecursos *r)
+{
+    double valor=INFINITY,soma=INFINITY;int nd=s->numMissoesDrone;
+    for(int pos=0;pos<=nd;pos++) for(int k=1;k<=in->numDrones;k++) {
+        if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;return -1;}
+        double t=in->tempoDrone[cliente][k];if(!isfinite(t) || t<0) continue;
+        copiarDecisoesCV(s,teste);
+        memmove(teste->missaoDrone+pos+1,teste->missaoDrone+pos,(size_t)(nd-pos)*sizeof(MissaoDrone));
+        teste->missaoDrone[pos]=(MissaoDrone){cliente,k,0,0};teste->numMissoesDrone++;
+        if(!avaliarParcialCV(in,teste)) return 0;
+        r->avaliacoesInsercao++;
+        double total=teste->tempoCaminhao+teste->tempoDrones;
+        if(teste->makespan<valor-1e-9 || (fabs(teste->makespan-valor)<=1e-9 &&
+           (total<soma-1e-9 || (fabs(total-soma)<=1e-9 && rand()%2)))) {
+            copiarDecisoesCV(teste,melhor);valor=teste->makespan;soma=total;
+        }
+    }
+    if(!isfinite(valor)) return 0;
+    copiarDecisoesCV(melhor,s);return avaliarParcialCV(in,s);
+}
+
+static int perturbarRecursosInternoCV(const Instancia *in,const Solucao *a,Solucao *saida,double prazo,
+                                     bool permitirRetorno,ResultadoPerturbacaoRecursos *resultado)
+{
+    ResultadoPerturbacaoRecursos local={0},*r=resultado?resultado:&local;*r=local;
+    if(!isfinite(prazo) || prazo<0) return 0;
+    Solucao teste={0},melhorInsercao={0},trabalho={0};bool *rem=NULL;
+    int *lista=NULL,selecionados=0,ok=0;bool temFinal=false;
+    if(!prepararMacroCV(in,a,saida,&teste,&melhorInsercao)) goto fim;
+    if(!escalonarMissoesDrone(in,saida) || !calcularMakespan(in,saida)) goto fim;
+    if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;ok=1;goto fim;}
+    Instancia dimensoes={.n=in->n,.numDrones=in->numDrones};
+    alocarSolucao(&dimensoes,&trabalho);
+    rem=calloc((size_t)in->n,sizeof(bool));lista=malloc((size_t)in->n*sizeof(int));
+    if(!rem || !lista || !trabalho.missaoCaminhao || !trabalho.missaoDrone || !trabalho.prefixosDrone) goto fim;
+    int alvo=2+rand()%3;
+    while(selecionados<alvo) {
+        if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;ok=1;goto fim;}
+        int escolhido=-1,total=0;double maior=-INFINITY;
+        bool aleatorio=rand()%5==0;
+        double antes=rotaSemGrupoCV(in,a,rem,-1);
+        for(int i=0;i<a->numMissoesCaminhao;i++) {
+            int j=a->missaoCaminhao[i].n;if(rem[j]) continue;
+            bool primeiro=true,elegivel=true;
+            for(int h=0;h<a->numMissoesCaminhao;h++) {
+                int x=a->missaoCaminhao[h].n;
+                if(in->clientes[x].x==in->clientes[j].x && in->clientes[x].y==in->clientes[j].y) {
+                    if(h<i) primeiro=false;
+                    if(!clientePodeUsarDrone(in,x)) elegivel=false;
+                }
+            }
+            if(!primeiro || !elegivel) continue;
+            double ganho=antes-rotaSemGrupoCV(in,a,rem,j);
+            if(aleatorio) {if(rand()%++total==0) escolhido=j;}
+            else if(ganho>maior+1e-9 || (fabs(ganho-maior)<=1e-9 && rand()%2)) {
+                maior=ganho;escolhido=j;
+            }
+        }
+        if(escolhido<0) break;
+        for(int i=0;i<a->numMissoesCaminhao;i++) {
+            int j=a->missaoCaminhao[i].n;
+            if(!rem[j] && in->clientes[j].x==in->clientes[escolhido].x &&
+               in->clientes[j].y==in->clientes[escolhido].y) {rem[j]=true;lista[selecionados++]=j;}
+        }
+    }
+    r->selecionados=selecionados;
+    if(selecionados<2) {ok=1;goto fim;}
+    /* Ordem aleatoria de reinsercao; o mesmo grupo e usado nos dois cenarios. */
+    for(int i=selecionados-1;i>0;i--) {int j=rand()%(i+1),t=lista[i];lista[i]=lista[j];lista[j]=t;}
+    copiarDecisoesCV(a,&trabalho);int nc=0;
+    for(int i=0;i<a->numMissoesCaminhao;i++) if(!rem[a->missaoCaminhao[i].n])
+        trabalho.missaoCaminhao[nc++]=a->missaoCaminhao[i];
+    trabalho.numMissoesCaminhao=nc;
+    /* Um retorno candidato: maior carga efetiva liberada / custo de insercao.
+     * E apenas um ranking; a escolha final compara makespans reais dos cenarios. */
+    int retorno=-1;double escore=-INFINITY;
+    for(int i=0;permitirRetorno && i<a->numMissoesDrone;i++) {
+        MissaoDrone m=a->missaoDrone[i];double delta;
+        melhorPosicaoCaminhaoCV(in,&trabalho,m.cliente,&delta);
+        double valor=m.qtdDrones*(m.tempoFim-m.tempoInicio)/(1+fmax(0,delta));
+        if(valor>escore) {escore=valor;retorno=i;}
+    }
+    for(int cenario=0;cenario<(retorno<0?1:2);cenario++) {
+        if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;break;}
+        copiarDecisoesCV(a,&trabalho);nc=0;
+        for(int i=0;i<a->numMissoesCaminhao;i++) if(!rem[a->missaoCaminhao[i].n])
+            trabalho.missaoCaminhao[nc++]=a->missaoCaminhao[i];
+        trabalho.numMissoesCaminhao=nc;
+        if(cenario) {
+            int j=trabalho.missaoDrone[retorno].cliente;double delta;
+            memmove(trabalho.missaoDrone+retorno,trabalho.missaoDrone+retorno+1,
+                    (size_t)(trabalho.numMissoesDrone-retorno-1)*sizeof(MissaoDrone));
+            trabalho.numMissoesDrone--;
+            int pos=melhorPosicaoCaminhaoCV(in,&trabalho,j,&delta);inserirCaminhaoCV(&trabalho,j,pos);
+        }
+        if(!avaliarParcialCV(in,&trabalho)) goto fim;
+        bool completo=true;
+        for(int i=0;i<selecionados;i++) {
+            int status=inserirDronePerturbacaoCV(in,&trabalho,&teste,&melhorInsercao,lista[i],prazo,r);
+            if(status==0) goto fim;
+            if(status<0) {completo=false;break;}
+        }
+        if(!completo) break;
+        polirRotaReconstrucaoCV(in,&trabalho);
+        if(!escalonarMissoesDrone(in,&trabalho) || !calcularMakespan(in,&trabalho)) goto fim;
+        double soma=trabalho.tempoCaminhao+trabalho.tempoDrones;
+        bool melhor=!temFinal || trabalho.makespan<saida->makespan-1e-9 ||
+            (fabs(trabalho.makespan-saida->makespan)<=1e-9 &&
+             soma<saida->tempoCaminhao+saida->tempoDrones-1e-9);
+        if(melhor) {
+            copiarDecisoesCV(&trabalho,saida);
+            if(!escalonarMissoesDrone(in,saida) || !calcularMakespan(in,saida)) goto fim;
+            temFinal=true;r->paraDrones=selecionados;r->paraCaminhao=cenario?1:0;r->mudou=true;
+        }
+    }
+    ok=1;
+fim:
+    free(rem);free(lista);liberarSolucao(&trabalho);liberarSolucao(&teste);liberarSolucao(&melhorInsercao);
+    return ok;
+}
+
+int perturbarRecursosCV(const Instancia *in,const Solucao *a,Solucao *saida,double prazo,
+                       ResultadoPerturbacaoRecursos *resultado)
+{
+    return perturbarRecursosInternoCV(in,a,saida,prazo,true,resultado);
+}
+
+int perturbarCaminhaoParaDronesCV(const Instancia *in,const Solucao *a,Solucao *saida,double prazo,
+                                 ResultadoPerturbacaoRecursos *resultado)
+{
+    return perturbarRecursosInternoCV(in,a,saida,prazo,false,resultado);
+}
+
+/* Duas classes de alternativa, para nao contar slots equivalentes como
+ * segunda opcao: melhor caminhao e melhor configuracao/slot dos drones. */
+static int opcoesRegretCV(const Instancia *in,const Solucao *s,int cliente,
+                         Solucao *teste,Solucao *caminhao,Solucao *drone,
+                         double *ct,double *cd,double prazo,ResultadoRegretCV *r)
+{
+    if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;return -1;}
+    double delta;int pos=melhorPosicaoCaminhaoCV(in,s,cliente,&delta);
+    copiarDecisoesCV(s,caminhao);inserirCaminhaoCV(caminhao,cliente,pos);
+    if(!avaliarParcialCV(in,caminhao)) return 0;
+    r->avaliacoes++;*ct=caminhao->makespan;*cd=INFINITY;
+    double soma=INFINITY;
+    if(clientePodeUsarDrone(in,cliente)) {
+        int nd=s->numMissoesDrone,posicoes[3]={0,nd,rand()%(nd+1)};
+        for(int h=0;h<3;h++) {
+            int p=posicoes[h];
+            if((h==1 && p==posicoes[0]) || (h==2 && (p==posicoes[0] || p==posicoes[1]))) continue;
+            for(int k=1;k<=in->numDrones;k++) {
+                if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;return -1;}
+                double duracao=in->tempoDrone[cliente][k];if(!isfinite(duracao) || duracao<0) continue;
+                copiarDecisoesCV(s,teste);
+                memmove(teste->missaoDrone+p+1,teste->missaoDrone+p,(size_t)(nd-p)*sizeof(MissaoDrone));
+                teste->missaoDrone[p]=(MissaoDrone){cliente,k,0,0};teste->numMissoesDrone++;
+                if(!avaliarParcialCV(in,teste)) return 0;
+                r->avaliacoes++;double total=teste->tempoCaminhao+teste->tempoDrones;
+                if(teste->makespan<*cd-1e-9 || (fabs(teste->makespan-*cd)<=1e-9 &&
+                   (total<soma-1e-9 || (fabs(total-soma)<=1e-9 && rand()%2)))) {
+                    copiarDecisoesCV(teste,drone);
+                    /* A decisao copiada sera usada depois de recachear; preserva os custos. */
+                    drone->makespan=teste->makespan;drone->tempoCaminhao=teste->tempoCaminhao;
+                    drone->tempoDrones=teste->tempoDrones;
+                    *cd=teste->makespan;soma=total;
+                }
+            }
+        }
+    }
+    return 1;
+}
+
+int perturbarBlocoDroneCV(const Instancia *in,const Solucao *a,Solucao *saida,
+                         double prazo,ResultadoRegretCV *resultado)
+{
+    ResultadoRegretCV local={0},*r=resultado?resultado:&local;*r=local;
+    Solucao trabalho={0},teste={0},melhor={0};int ok=0;
+    int lista[5],*rem=NULL;
+    if(!isfinite(prazo) || prazo<0) return 0;
+    if(!prepararMacroCV(in,a,saida,&teste,&melhor)) goto fim;
+    if(!escalonarMissoesDrone(in,saida) || !calcularMakespan(in,saida)) goto fim;
+    if(a->numMissoesDrone<2) {ok=1;goto fim;}
+    if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;ok=1;goto fim;}
+    Instancia dim={.n=in->n,.numDrones=in->numDrones};alocarSolucao(&dim,&trabalho);
+    if(!trabalho.missaoCaminhao || !trabalho.missaoDrone || !trabalho.prefixosDrone) goto fim;
+    rem=calloc((size_t)in->n,sizeof(int));if(!rem) goto fim;
+    int alvo=2+rand()%4;if(alvo>a->numMissoesDrone) alvo=a->numMissoesDrone;
+    /* A primeira missao determina Cmax. As seguintes combinam termino,
+     * espera desde zero (todas liberadas no deposito) e pequeno ruido. */
+    for(int h=0;h<alvo;h++) {
+        int escolhido=-1;double valor=-INFINITY;
+        for(int i=0;i<a->numMissoesDrone;i++) if(!rem[a->missaoDrone[i].cliente]) {
+            MissaoDrone m=a->missaoDrone[i];
+            double v=m.tempoFim;
+            if(h) v+=m.tempoInicio+.25*a->tempoDrones*(double)rand()/((double)RAND_MAX+1);
+            if(v>valor) {valor=v;escolhido=i;}
+        }
+        lista[h]=a->missaoDrone[escolhido].cliente;rem[lista[h]]=1;
+    }
+    r->removidos=r->removidosDrones=alvo;
+    for(int i=alvo-1;i>0;i--) {int j=rand()%(i+1),t=lista[i];lista[i]=lista[j];lista[j]=t;}
+    copiarDecisoesCV(a,&trabalho);trabalho.numMissoesDrone=0;
+    for(int i=0;i<a->numMissoesDrone;i++) if(!rem[a->missaoDrone[i].cliente])
+        trabalho.missaoDrone[trabalho.numMissoesDrone++]=a->missaoDrone[i];
+    for(int h=0;h<alvo;h++) {
+        int cliente=lista[h],empates=0;double valor=INFINITY,drone=INFINITY,carga=INFINITY;
+        for(int p=0;p<=trabalho.numMissoesDrone;p++)
+            for(int k=in->clientes[cliente].minDrones;k<=in->numDrones;k++) {
+                if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;ok=1;goto fim;}
+                double t=in->tempoDrone[cliente][k];if(!isfinite(t) || t<0) continue;
+                copiarDecisoesCV(&trabalho,&teste);
+                memmove(teste.missaoDrone+p+1,teste.missaoDrone+p,
+                        (size_t)(teste.numMissoesDrone-p)*sizeof(MissaoDrone));
+                teste.missaoDrone[p]=(MissaoDrone){.cliente=cliente,.qtdDrones=k};
+                teste.numMissoesDrone++;r->avaliacoes++;
+                if(!avaliarParcialCV(in,&teste)) goto fim;
+                bool melhorou=teste.makespan<valor-1e-9 ||
+                    (fabs(teste.makespan-valor)<=1e-9 && teste.tempoDrones<drone-1e-9) ||
+                    (fabs(teste.makespan-valor)<=1e-9 && fabs(teste.tempoDrones-drone)<=1e-9 && k*t<carga-1e-9);
+                bool igual=fabs(teste.makespan-valor)<=1e-9 && fabs(teste.tempoDrones-drone)<=1e-9 && fabs(k*t-carga)<=1e-9;
+                if(melhorou) empates=1;
+                if(melhorou || (igual && rand()%++empates==0)) {
+                    valor=teste.makespan;drone=teste.tempoDrones;carga=k*t;
+                    copiarDecisoesCV(&teste,&melhor);
+                }
+            }
+        if(!isfinite(valor)) goto fim;
+        copiarDecisoesCV(&melhor,&trabalho);r->inseridos++;
+    }
+    if(!escalonarMissoesDrone(in,&trabalho) || !calcularMakespan(in,&trabalho)) goto fim;
+    for(int i=0;i<a->numMissoesDrone;i++)
+        if(a->missaoDrone[i].cliente!=trabalho.missaoDrone[i].cliente ||
+           a->missaoDrone[i].qtdDrones!=trabalho.missaoDrone[i].qtdDrones) r->mudou=true;
+    copiarDecisoesCV(&trabalho,saida);
+    ok=escalonarMissoesDrone(in,saida) && calcularMakespan(in,saida);
+fim:
+    free(rem);liberarSolucao(&trabalho);liberarSolucao(&teste);liberarSolucao(&melhor);return ok;
+}
+
+int reconstruirParcialRegretCV(const Instancia *in,const Solucao *a,Solucao *saida,
+                              double minimo,double maximo,bool regret,double prazo,
+                              ResultadoRegretCV *resultado)
+{
+    ResultadoRegretCV local={0},*r=resultado?resultado:&local;*r=local;
+    if(!isfinite(minimo) || !isfinite(maximo) || minimo<=0 || minimo>maximo || maximo>1 ||
+       !isfinite(prazo) || prazo<0) return 0;
+    Solucao teste={0},caminhao={0},drone={0},trabalho={0},escolhida={0};
+    int *rem=NULL,*lista=NULL,ok=0;
+    if(!prepararMacroCV(in,a,saida,&teste,&caminhao)) goto fim;
+    if(!escalonarMissoesDrone(in,saida) || !calcularMakespan(in,saida)) goto fim;
+    if(in->n<=1) {ok=1;goto fim;}
+    if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;ok=1;goto fim;}
+    Instancia dim={.n=in->n,.numDrones=in->numDrones};
+    alocarSolucao(&dim,&drone);alocarSolucao(&dim,&trabalho);alocarSolucao(&dim,&escolhida);
+    if(!drone.missaoCaminhao || !drone.missaoDrone || !drone.prefixosDrone ||
+       !trabalho.missaoCaminhao || !trabalho.missaoDrone || !trabalho.prefixosDrone ||
+       !escolhida.missaoCaminhao || !escolhida.missaoDrone || !escolhida.prefixosDrone) goto fim;
+    rem=calloc((size_t)in->n,sizeof(int));lista=malloc((size_t)in->n*sizeof(int));
+    if(!rem || !lista) goto fim;
+    double fracao=minimo+(maximo-minimo)*(double)rand()/((double)RAND_MAX+1.0);
+    int alvo=(int)ceil(fracao*(in->n-1));if(alvo<1) alvo=1;
+    int modo=rand()%3,ancora=1+rand()%(in->n-1);
+    /* Mesma selecao aleatoria/proximidade/contribuicao da reconstrucao da base. */
+    for(int h=0;h<alvo;h++) {
+        if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;ok=1;goto fim;}
+        int j=0,total=0;double maior=-INFINITY;
+        for(int x=1;x<in->n;x++) if(!rem[x]) {
+            if(!modo) {if(rand()%++total==0) j=x;continue;}
+            double valor;
+            if(modo==1) valor=-fabs(in->clientes[x].x-in->clientes[ancora].x)-fabs(in->clientes[x].y-in->clientes[ancora].y);
+            else {
+                valor=-1;
+                for(int i=0;i<a->numMissoesCaminhao;i++) if(a->missaoCaminhao[i].n==x) {
+                    int ant=i?a->missaoCaminhao[i-1].n:0;
+                    int prox=i+1<a->numMissoesCaminhao?a->missaoCaminhao[i+1].n:0;
+                    valor=tempoTrecho(in,ant,x)+tempoTrecho(in,x,prox)-tempoTrecho(in,ant,prox);
+                }
+                for(int i=0;i<a->numMissoesDrone;i++) if(a->missaoDrone[i].cliente==x)
+                    valor=cargaMinimaClienteCV(in,x)/fmax(1,in->numDrones);
+            }
+            if(valor>maior || (valor==maior && rand()%2)) {maior=valor;j=x;}
+        }
+        rem[j]=1;lista[h]=j;
+    }
+    r->removidos=alvo;r->hashRemocao=14695981039346656037ULL;
+    for(int j=1;j<in->n;j++) if(rem[j]) r->hashRemocao=(r->hashRemocao^(unsigned)j)*1099511628211ULL;
+    copiarDecisoesCV(a,&trabalho);int nc=0,nd=0;
+    for(int i=0;i<a->numMissoesCaminhao;i++) {
+        if(rem[a->missaoCaminhao[i].n]) r->removidosCaminhao++;
+        else trabalho.missaoCaminhao[nc++]=a->missaoCaminhao[i];
+    }
+    for(int i=0;i<a->numMissoesDrone;i++) {
+        if(rem[a->missaoDrone[i].cliente]) r->removidosDrones++;
+        else trabalho.missaoDrone[nd++]=a->missaoDrone[i];
+    }
+    trabalho.numMissoesCaminhao=nc;trabalho.numMissoesDrone=nd;
+    for(int i=alvo-1;i>0;i--) {int j=rand()%(i+1),aux=lista[i];lista[i]=lista[j];lista[j]=aux;}
+    if(!avaliarParcialCV(in,&trabalho)) goto fim;
+    int pendentes=alvo;
+    while(pendentes) {
+        int escolhido=-1,melhoresOpcoes=3;double maiorRegret=-1,menor=INFINITY,menorSoma=INFINITY;
+        for(int i=0;i<(regret?pendentes:1);i++) {
+            int j=lista[i];double ct,cd;
+            int status=opcoesRegretCV(in,&trabalho,j,&teste,&caminhao,&drone,&ct,&cd,prazo,r);
+            if(status==0) goto fim;
+            if(status<0) {ok=1;goto fim;}
+            int opcoes=isfinite(cd)?2:1;bool usarDrone=false;
+            double somaT=caminhao.tempoCaminhao+caminhao.tempoDrones;
+            if(opcoes==2) {
+                double somaD=drone.tempoCaminhao+drone.tempoDrones;
+                usarDrone=cd<ct-1e-9 || (fabs(cd-ct)<=1e-9 &&
+                    (somaD<somaT-1e-9 || (fabs(somaD-somaT)<=1e-9 && rand()%2)));
+            }
+            Solucao *melhor=usarDrone?&drone:&caminhao;
+            double c1=fmin(ct,cd),rg=opcoes==2?fabs(cd-ct):0;
+            double soma=melhor->tempoCaminhao+melhor->tempoDrones;
+            bool preferir=escolhido<0 || opcoes<melhoresOpcoes ||
+                (opcoes==melhoresOpcoes && (rg>maiorRegret+1e-9 ||
+                 (fabs(rg-maiorRegret)<=1e-9 && (c1<menor-1e-9 ||
+                  (fabs(c1-menor)<=1e-9 && (soma<menorSoma-1e-9 ||
+                   (fabs(soma-menorSoma)<=1e-9 && rand()%2)))))));
+            if(preferir) {
+                escolhido=i;melhoresOpcoes=opcoes;maiorRegret=rg;menor=c1;menorSoma=soma;
+                copiarDecisoesCV(melhor,&escolhida);
+            }
+        }
+        if(r->inseridos==0) {
+            r->primeiroCliente=lista[escolhido];r->primeirasOpcoes=melhoresOpcoes;r->primeiroRegret=maiorRegret;
+        }
+        copiarDecisoesCV(&escolhida,&trabalho);
+        if(!avaliarParcialCV(in,&trabalho)) goto fim;
+        memmove(lista+escolhido,lista+escolhido+1,(size_t)(pendentes-escolhido-1)*sizeof(int));
+        pendentes--;r->inseridos++;
+    }
+    polirRotaReconstrucaoCV(in,&trabalho);
+    if(!escalonarMissoesDrone(in,&trabalho) || !calcularMakespan(in,&trabalho)) goto fim;
+    r->mudou=trabalho.numMissoesCaminhao!=a->numMissoesCaminhao || trabalho.numMissoesDrone!=a->numMissoesDrone;
+    if(!r->mudou) {
+        r->mudou=memcmp(trabalho.missaoCaminhao,a->missaoCaminhao,(size_t)a->numMissoesCaminhao*sizeof(Missao))!=0;
+        for(int i=0;i<a->numMissoesDrone;i++)
+            if(trabalho.missaoDrone[i].cliente!=a->missaoDrone[i].cliente ||
+               trabalho.missaoDrone[i].qtdDrones!=a->missaoDrone[i].qtdDrones) r->mudou=true;
+    }
+    for(int i=0;i<trabalho.numMissoesDrone;i++) for(int j=0;j<a->numMissoesCaminhao;j++)
+        if(trabalho.missaoDrone[i].cliente==a->missaoCaminhao[j].n) {r->paraDrones++;break;}
+    for(int i=0;i<trabalho.numMissoesCaminhao;i++) for(int j=0;j<a->numMissoesDrone;j++)
+        if(trabalho.missaoCaminhao[i].n==a->missaoDrone[j].cliente) {r->paraCaminhao++;break;}
+    copiarDecisoesCV(&trabalho,saida);
+    ok=escalonarMissoesDrone(in,saida) && calcularMakespan(in,saida);
+fim:
+    free(rem);free(lista);liberarSolucao(&teste);liberarSolucao(&caminhao);
+    liberarSolucao(&drone);liberarSolucao(&trabalho);liberarSolucao(&escolhida);return ok;
 }
 

@@ -2,6 +2,12 @@
 #define SA_H
 #include "cv.h"
 
+typedef struct RegistroNivelSA {
+    int nivel;
+    double temperatura, melhor, atual;
+    unsigned long long avaliacoes, perturbacoes;
+} RegistroNivelSA;
+
 /* Contadores opcionais para testes e analises; nao aparecem no CSV. */
 typedef struct EstatisticasSA {
     unsigned long long avaliacoes, trocas, reconstrucoes, retomadas;
@@ -14,6 +20,19 @@ typedef struct EstatisticasSA {
     unsigned long long melhoriasBBCaminhao, melhoriasBBDrone;
     double segundosBBCaminhao, segundosBBDrone;
     unsigned long long bloqueiosBBCaminhao;
+    unsigned long long tentativasPerturbacao, perturbacoesCaminhao, reaquecimentosPerturbacao;
+    double segundosPerturbacao;
+    unsigned long long perturbacoesRecursos, clientesParaDrones, clientesParaCaminhao;
+    unsigned long long avaliacoesReparoRecursos, reparosInterrompidos, combinacoesDoubleBridge;
+    int maiorGrupoTransferido;
+    unsigned long long chamadasBBAposPerturbacao, nosBBAposPerturbacao;
+    unsigned long long melhoriasDroneBBAposPerturbacao, melhoriasMakespanBBAposPerturbacao;
+    double segundosBBAposPerturbacao;
+    unsigned long long chamadasBBFinalDrone, nosBBFinalDrone, melhoriasBBFinalDrone;
+    double segundosBBFinalDrone;
+    unsigned long long chamadasReparoRegret, avaliacoesReparoRegret, kicksReconstrucao;
+    unsigned long long removidosRegretCaminhao, removidosRegretDrones, reparosRegretInterrompidos;
+    unsigned long long melhoriasDiretasBlocoDrone, melhoriasMakespanBlocoDrone;
 } EstatisticasSA;
 
 /* Um unico perfil, ajustavel aqui e em parametrosSARapido(). Tempos em segundos. */
@@ -37,6 +56,14 @@ typedef struct ParametrosSA {
     int estagnacaoRecursoBB;       /* 0 desativa; 5 = cinco propostas sem melhora aceita. */
     double segundosPorBB;          /* Teto por chamada, limitado tambem pelo prazo do SA. */
     bool apenasGargaloBBCaminhao;   /* Chama apenas se tempoCaminhao > tempoDrones + 1e-9. */
+    int perturbacaoCaminhao;       /* 0 off; 1 bridge; 2 bridge+calor; 3 recursos; 4 recursos+bridge;
+                                    5 apenas C->D; 6 C->D+BB; 7 reconstrucao greedy; 8 regret-2;
+                                    9 bloco critico de drones. */
+    int niveisPerturbacao, maxPerturbacoes;
+    double gatilhoFracaoT0, reaquecimentoFracaoT0;
+    void (*observarNivel)(const RegistroNivelSA *, void *);
+    void *contextoObservador;
+    double segundosTrocaRecursos;  /* Orcamento por gatilho, compartilhado pelas tentativas. */
 } ParametrosSA;
 
 typedef struct PesosMovimentosSA {
@@ -46,7 +73,7 @@ typedef struct PesosMovimentosSA {
 
 enum { NUM_MELHORES_SA = 4 };
 
-/* Configuracao validada: parada natural, macros por estagnacao e B&B final. */
+/* Perfil ativo: parada natural, macros, regret-2 por estagnacao e B&B final. */
 ParametrosSA parametrosSARapido(void);
 /* Retorna 1 para parametros finitos e dentro das faixas aceitas. */
 int validarParametrosSA(const ParametrosSA *parametros);

@@ -39,7 +39,7 @@ static int proporCalibracaoSA(const Instancia *inst,const Solucao *a,Solucao *b,
     return gerarVizinhoAvaliadoConfigurado(inst,a,b,NULL,NULL,p->movimentosGrupo);
 }
 
-/* Conserva movimentos locais e diversidade com parada natural e macros raros. */
+/* Perfil ativo: movimentos locais, diversidade e reparo regret-2 por estagnacao. */
 ParametrosSA parametrosSARapido(void)
 {
     return (ParametrosSA){
@@ -50,7 +50,10 @@ ParametrosSA parametrosSARapido(void)
         .folgaElite=.10, .niveisSemMelhoraRetomada=20, .maxRetomadas=2,
         .reaquecimento=.15, .limiteSegundos=30,
         .minimoAvaliacoes=200000, .niveisParada=400,
-        .refinoFinalBB=true, .maxNosBB=10000, .segundosPorBB=.02
+        .refinoFinalBB=true, .maxNosBB=10000, .segundosPorBB=.02,
+        .perturbacaoCaminhao=8, /* Remocao parcial + regret-2 entre recursos. */
+        .niveisPerturbacao=20,.maxPerturbacoes=2,.gatilhoFracaoT0=.15,.reaquecimentoFracaoT0=.30,
+        .segundosTrocaRecursos=1
     };
 }
 
@@ -60,7 +63,15 @@ int validarParametrosSA(const ParametrosSA *parametros)
     if (parametros == NULL)
         return 0;
 
-    return parametros->estagnacaoRecursoBB>=0 && isfinite(parametros->segundosPorBB) &&
+    return parametros->perturbacaoCaminhao>=0 && parametros->perturbacaoCaminhao<=9 &&
+        (parametros->perturbacaoCaminhao<3 ||
+         (isfinite(parametros->segundosTrocaRecursos) && parametros->segundosTrocaRecursos>0)) &&
+        (!parametros->perturbacaoCaminhao ||
+         (parametros->niveisPerturbacao>0 && parametros->maxPerturbacoes>0 &&
+          isfinite(parametros->gatilhoFracaoT0) && parametros->gatilhoFracaoT0>0 && parametros->gatilhoFracaoT0<1 &&
+          isfinite(parametros->reaquecimentoFracaoT0) &&
+          parametros->reaquecimentoFracaoT0>parametros->gatilhoFracaoT0 && parametros->reaquecimentoFracaoT0<=1)) &&
+        parametros->estagnacaoRecursoBB>=0 && isfinite(parametros->segundosPorBB) &&
         parametros->segundosPorBB>=0 &&
         parametros->minimoAvaliacoes >= 0 && parametros->niveisParada >= 0 &&
         isfinite(parametros->alpha) &&
@@ -296,9 +307,11 @@ int atualizarEliteDiversaSA(const Instancia *inst,const Solucao *c,Solucao melho
 }
 
 /* Refina somente o melhor cronograma, sem historico nem escolha de outra elite. */
-static int refinarMelhorSA(const Instancia *inst, Solucao *melhor, unsigned long long maxNos)
+static int refinarMelhorSA(const Instancia *inst, Solucao *melhor, unsigned long long maxNos,
+                          EstatisticasSA *estat)
 {
     if (melhor->tempoDrones <= melhor->tempoCaminhao) return 1;
+    double inicio=relogioSA();estat->chamadasBBFinalDrone++;
     Solucao refinada = {0};
     Instancia dimensoes = {.n=inst->n, .numDrones=inst->numDrones};
     alocarSolucao(&dimensoes, &refinada);
@@ -308,12 +321,16 @@ static int refinarMelhorSA(const Instancia *inst, Solucao *melhor, unsigned long
     ResultadoBB resultado;
     double tempo = escalonarMissoesDroneBBMeta(inst, refinada.missaoDrone,
         refinada.numMissoesDrone, maxNos, refinada.tempoCaminhao, &resultado);
+    estat->nosBBFinalDrone+=resultado.nos;
     if (!isfinite(tempo) || resultado.motivo == BB_ERRO ||
         !escalonarMissoesDrone(inst, &refinada) || !calcularMakespan(inst, &refinada)) goto finalizar;
-    if (refinada.makespan < melhor->makespan) copiarSolucao(&refinada, melhor);
+    if (refinada.makespan < melhor->makespan) {
+        copiarSolucao(&refinada, melhor);estat->melhoriasBBFinalDrone++;
+    }
     ok = 1;
 finalizar:
     liberarSolucao(&refinada);
+    estat->segundosBBFinalDrone+=relogioSA()-inicio;
     return ok;
 }
 
@@ -348,7 +365,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
         return 0;
 
     /* Atual, candidata e quatro melhores com buffers independentes. */
-    Solucao atual = {0}, candidata = {0};
+    Solucao atual = {0}, candidata = {0}, auxiliarPerturbacao = {0};
     Solucao melhores[NUM_MELHORES_SA] = {0};
     int quantidadeMelhores = 0;
     
@@ -357,11 +374,14 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
     alocarSolucao(&dimensoes, &atual);
 
     alocarSolucao(&dimensoes, &candidata);
+    if(parametros->perturbacaoCaminhao==4) alocarSolucao(&dimensoes,&auxiliarPerturbacao);
     
     for (int i = 0; i < NUM_MELHORES_SA; i++)
         alocarSolucao(&dimensoes, &melhores[i]);
     
     int sucesso = 0;
+    if(parametros->perturbacaoCaminhao==4 && (!auxiliarPerturbacao.missaoCaminhao ||
+       !auxiliarPerturbacao.missaoDrone || !auxiliarPerturbacao.prefixosDrone)) goto finalizar;
     
     if (atual.missaoCaminhao == NULL || atual.missaoDrone == NULL || candidata.missaoCaminhao == NULL || candidata.missaoDrone == NULL || atual.prefixosDrone == NULL || candidata.prefixosDrone == NULL){
         goto finalizar;
@@ -381,6 +401,11 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
     int niveisSemMelhora = 0;
     int estagnacaoRetomada=0;
     int semMelhoraCaminhao=0,semMelhoraDrone=0;
+    int estagnacaoPerturbacao=0,nivelObservado=0;
+    if(parametros->observarNivel) {
+        RegistroNivelSA r={0,temperatura,melhores[0].makespan,atual.makespan,0,0};
+        parametros->observarNivel(&r,parametros->contextoObservador);
+    }
     //enquanto a temperatura for maior do que a final e existir movimento
     while (temperatura > parametros->tempFinal && existeMovimento(inst, &atual)) {
         if(parametros->limiteSegundos>0 && relogioSA()-inicioBusca>=parametros->limiteSegundos) {
@@ -499,8 +524,106 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
         }
         if(melhores[0].makespan<melhorInicioNivel) estagnacaoRetomada=0;
         else estagnacaoRetomada++;
+        if(melhores[0].makespan<melhorInicioNivel) estagnacaoPerturbacao=0;
+        else estagnacaoPerturbacao++;
+        bool perturbou=false;
+        if(parametros->perturbacaoCaminhao &&
+           estat->tentativasPerturbacao<(unsigned long long)parametros->maxPerturbacoes &&
+           estagnacaoPerturbacao>=parametros->niveisPerturbacao &&
+           temperatura<=parametros->tempInicial*parametros->gatilhoFracaoT0 &&
+           (parametros->perturbacaoCaminhao==9?
+            melhores[0].tempoDrones>=melhores[0].tempoCaminhao-1e-9 && melhores[0].numMissoesDrone>=2:
+            (parametros->perturbacaoCaminhao>=7 || melhores[0].tempoCaminhao>melhores[0].tempoDrones+1e-9)) &&
+           (parametros->perturbacaoCaminhao>=7?inst->n>1:
+            melhores[0].numMissoesCaminhao>=(parametros->perturbacaoCaminhao>=3?2:8))) {
+            double inicio=relogioSA();estat->tentativasPerturbacao++;
+            estagnacaoPerturbacao=0;
+            double prazo=inicio+parametros->segundosTrocaRecursos;
+            if(parametros->limiteSegundos>0) prazo=fmin(prazo,inicioBusca+parametros->limiteSegundos);
+            /* Ate tres cortes diferentes para evitar um kick imediatamente anulado. */
+            for(int tentativa=0;tentativa<3;tentativa++) {
+                ResultadoPerturbacaoRecursos r={0};ResultadoRegretCV rr={0};bool combinou=false;
+                if(parametros->perturbacaoCaminhao>=7) {
+                    if(relogioSA()>=prazo) break;
+                    int ok=parametros->perturbacaoCaminhao==9?
+                        perturbarBlocoDroneCV(inst,&melhores[0],&candidata,prazo,&rr):
+                        reconstruirParcialRegretCV(inst,&melhores[0],&candidata,
+                        parametros->fracaoMinima,parametros->fracaoMaxima,
+                        parametros->perturbacaoCaminhao==8,prazo,&rr);
+                    if(!ok) goto finalizar;
+                    if(parametros->perturbacaoCaminhao==9 && !rr.interrompida) {
+                        estat->melhoriasDiretasBlocoDrone+=candidata.tempoDrones<melhores[0].tempoDrones-1e-9;
+                        estat->melhoriasMakespanBlocoDrone+=candidata.makespan<melhores[0].makespan-1e-9;
+                    }
+                    estat->chamadasReparoRegret++;estat->avaliacoesReparoRegret+=rr.avaliacoes;
+                    estat->removidosRegretCaminhao+=rr.removidosCaminhao;
+                    estat->removidosRegretDrones+=rr.removidosDrones;
+                    estat->reparosRegretInterrompidos+=rr.interrompida;
+                    if(!rr.mudou) continue;
+                } else if(parametros->perturbacaoCaminhao>=3) {
+                    if(relogioSA()>=prazo) break;
+                    int ok=parametros->perturbacaoCaminhao>=5?
+                        perturbarCaminhaoParaDronesCV(inst,&melhores[0],&candidata,prazo,&r):
+                        perturbarRecursosCV(inst,&melhores[0],&candidata,prazo,&r);
+                    if(!ok) goto finalizar;
+                    estat->avaliacoesReparoRecursos+=r.avaliacoesInsercao;
+                    estat->reparosInterrompidos+=r.interrompida;
+                    if(!r.mudou) continue;
+                    if(parametros->perturbacaoCaminhao>=5 && r.paraCaminhao!=0) goto finalizar;
+                    if(parametros->perturbacaoCaminhao==6) {
+                        double inicioBB=relogioSA();if(inicioBB>=prazo) break;
+                        double prazoBB=parametros->segundosPorBB>0?
+                            fmin(prazo,inicioBB+parametros->segundosPorBB):prazo;
+                        ResultadoBB bb;
+                        double antesDrone=candidata.tempoDrones,antesMakespan=candidata.makespan;
+                        double t=escalonarMissoesDroneBBPrazo(inst,candidata.missaoDrone,
+                            candidata.numMissoesDrone,parametros->maxNosBB,candidata.tempoCaminhao,prazoBB,&bb);
+                        if(!isfinite(t) || bb.motivo==BB_ERRO ||
+                           !escalonarMissoesDrone(inst,&candidata) || !calcularMakespan(inst,&candidata)) goto finalizar;
+                        estat->chamadasBBAposPerturbacao++;estat->nosBBAposPerturbacao+=bb.nos;
+                        estat->melhoriasDroneBBAposPerturbacao+=candidata.tempoDrones<antesDrone-1e-9;
+                        estat->melhoriasMakespanBBAposPerturbacao+=candidata.makespan<antesMakespan-1e-9;
+                        estat->segundosBBAposPerturbacao+=relogioSA()-inicioBB;
+                    }
+                    if(parametros->perturbacaoCaminhao==4 && candidata.numMissoesCaminhao>=8) {
+                        if(!perturbarDoubleBridgeCV(inst,&candidata,&auxiliarPerturbacao)) goto finalizar;
+                        copiarSolucao(&auxiliarPerturbacao,&candidata);combinou=true;
+                    }
+                } else if(!perturbarDoubleBridgeCV(inst,&melhores[0],&candidata)) goto finalizar;
+                bool mudou=parametros->perturbacaoCaminhao>=7?rr.mudou:parametros->perturbacaoCaminhao>=3?
+                    distanciaAtribuicaoSA(inst,&candidata,&melhores[0])>0:
+                    memcmp(candidata.missaoCaminhao,melhores[0].missaoCaminhao,
+                           (size_t)candidata.numMissoesCaminhao*sizeof(Missao))!=0;
+                if(candidata.makespan<=melhores[0].makespan*(1+parametros->folgaElite)+1e-9 &&
+                   mudou) {
+                    copiarSolucao(&candidata,&atual);perturbou=true;
+                    if(parametros->perturbacaoCaminhao>=7) {
+                        estat->kicksReconstrucao++;estat->clientesParaDrones+=rr.paraDrones;
+                        estat->clientesParaCaminhao+=rr.paraCaminhao;
+                        estat->perturbacoesRecursos+=(rr.paraDrones+rr.paraCaminhao)>0;
+                    } else if(parametros->perturbacaoCaminhao>=3) {
+                        estat->perturbacoesRecursos++;estat->clientesParaDrones+=r.paraDrones;
+                        estat->clientesParaCaminhao+=r.paraCaminhao;
+                        estat->combinacoesDoubleBridge+=combinou;
+                        if(r.paraDrones>estat->maiorGrupoTransferido) estat->maiorGrupoTransferido=r.paraDrones;
+                    }
+                    estat->perturbacoesCaminhao++;break;
+                }
+            }
+            if(perturbou) {
+                atualizarEliteDiversaSA(inst,&atual,melhores,&quantidadeMelhores,parametros->folgaElite);
+                if(melhores[0].makespan<melhorInicioNivel) {
+                    niveisSemMelhora=0;estagnacaoRetomada=0;estagnacaoPerturbacao=0;
+                }
+                if(parametros->perturbacaoCaminhao==2) {
+                    temperatura=fmax(temperatura,parametros->tempInicial*parametros->reaquecimentoFracaoT0);
+                    estat->reaquecimentosPerturbacao++;
+                }
+            }
+            estat->segundosPerturbacao+=relogioSA()-inicio;
+        }
         if(estagnacaoRetomada>=parametros->niveisSemMelhoraRetomada &&
-           estat->retomadas<(unsigned long long)parametros->maxRetomadas) {
+           estat->retomadas<(unsigned long long)parametros->maxRetomadas && !perturbou) {
             int opcoes[NUM_MELHORES_SA],q=0;
             for(int i=0;i<quantidadeMelhores;i++)
                 if(distanciaAtribuicaoSA(inst,&atual,&melhores[i])>0) opcoes[q++]=i;
@@ -523,14 +646,24 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
             goto finalizar;
         
         temperatura = parametros->limiteSegundos>0?fmax(parametros->tempFinal,proxima):proxima;
+        if(parametros->observarNivel) {
+            RegistroNivelSA r={++nivelObservado,temperatura,melhores[0].makespan,
+                              atual.makespan,estat->avaliacoes,estat->perturbacoesCaminhao};
+            parametros->observarNivel(&r,parametros->contextoObservador);
+        }
     }
     /* Uma chamada opcional ao B&B, exclusivamente no melhor e apos terminar o SA. */
     if (parametros->refinoFinalBB &&
         (parametros->limiteSegundos <= 0 || relogioSA()-inicioBusca < parametros->limiteSegundos)) {
-        if (!refinarMelhorSA(inst, &melhores[0], parametros->maxNosBB)) goto finalizar;
+        if (!refinarMelhorSA(inst, &melhores[0], parametros->maxNosBB,estat)) goto finalizar;
     }
     /* Uma verificacao completa ao final tambem elimina deriva numerica dos deltas. */
     if (!calcularMakespan(inst, &melhores[0])) goto finalizar;
+    if(parametros->observarNivel) {
+        RegistroNivelSA r={++nivelObservado,temperatura,melhores[0].makespan,
+                          atual.makespan,estat->avaliacoes,estat->perturbacoesCaminhao};
+        parametros->observarNivel(&r,parametros->contextoObservador);
+    }
     copiarSolucao(&melhores[0], solucao);
     estat->temperaturaFinal=temperatura;
     estat->atribuicoesElite=quantidadeMelhores;
@@ -539,6 +672,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
 finalizar:
     liberarSolucao(&atual);
     liberarSolucao(&candidata);
+    liberarSolucao(&auxiliarPerturbacao);
     for (int i = 0; i < NUM_MELHORES_SA; i++) liberarSolucao(&melhores[i]);
     estat->segundosBusca=relogioSA()-inicioBusca;
     return sucesso;
