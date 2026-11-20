@@ -2,6 +2,13 @@
 
 Guia simplificado do código C | Versão enxuta | 06 de novembro de 2026
 
+Atualização do perfil em 20/11/2026: `parametrosSARapido()` agora habilita
+remoção parcial + regret-2 (`perturbacaoCaminhao=8`). Os macros e refinamentos
+anteriores são preservados. O catálogo histórico abaixo antecede as funções
+experimentais adicionadas posteriormente; consulte os contratos atuais em
+`cv.h` e [o índice de experimentos](EXPERIMENTOS.md) para modos, gatilhos e
+limites. [Apresentação do projeto](PORTFOLIO.md).
+
 ## 1. O problema em uma ideia
 
 Um caminhão e uma frota de drones precisam entregar todas as encomendas. Cada cliente é atendido uma única vez: pelo caminhão ou por uma missão de drones. Algumas encomendas exigem vários drones trabalhando juntos. As missões dos drones partem do depósito e retornam a ele.
