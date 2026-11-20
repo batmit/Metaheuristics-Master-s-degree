@@ -1,0 +1,47 @@
+{
+  "plataforma": "Windows-11-10.0.26200-SP0",
+  "cpu": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "gcc": "gcc (tdm64-1) 10.3.0",
+  "hashes": {
+    "SA.c": "3c11847038561fa2c864a7aca6d58b3c387fbaa056b9444374e7fd394dc16ff8",
+    "SA.h": "8fb5bf3986a16e0c63bbf411dda3d94d76785cec3de76b9927ed11d1d0bdcbb2",
+    "cv.c": "b25e4cd5164b63c74ceb07ee673a9913d1f97e3b19792089242a0f53bc2bfb98",
+    "cv.h": "139e4e685fbd76893323147ccf46c39a576340f94bf13fc57eb912de1baa109e",
+    "main.h": "1891c21a1801d42b36ab8f185a9f177e3a8a00bbeb777997a4ffe090be62eecd",
+    "lerInstancias.c": "6b68d915cef09988b87233a2c77c7a54c1b9ebebebf310ede57127d506c27c90",
+    "lerInstancias.h": "e5c7374a5ab0126be0eb5381fc34a391abc5e156e687f95bb1e4a4e7b3d6e8c7",
+    "tests/benchmark_perturbacao.c": "4e3b1481efcf7f2dbb941944fd5033c61aa8c66b4ee5c110bda250e974939c23",
+    "tests/comparar_bloco_drone.py": "acab0794d6708b95e8bcf97b295cedf483761b02ebce8cf1a12c0bc9ce504a4f",
+    "tests/comparar_perturbacao.py": "65497c0a77bf0233792341c7eb56fcc8371fe8325a272d4b1665b85806d4114d",
+    "tests/comparar_bb5.py": "0a303cf326137a3a8dfd480cd34c9c216853337e06e71b3b717a0009eb863b17",
+    "tests/test_bloco_drone.c": "be100adbe6d4ca19bfabebe2d4c3506f6667096a3245a0932d46914bf5fa4a96"
+  },
+  "hash_binario": "119e7e7f73ab95839a7fda9719e23c483d01ea8b203b2c4b566f600bfa6a4467",
+  "modos": [
+    0,
+    8,
+    9
+  ],
+  "tratamentos": [
+    "base_original",
+    "remocao_regret2",
+    "bloco_critico_drone"
+  ],
+  "parametros": {
+    "niveis_sem_melhora": 20,
+    "gatilho_T0": 0.15,
+    "max_tentativas": 2,
+    "fracao_removida": [
+      0.05,
+      0.15
+    ],
+    "folga_kick": 0.1,
+    "segundos_por_gatilho": 1,
+    "teto_sa": 30
+  },
+  "protocolo": "base e mecanismos antigos preservados; regret-2 modo 8 versus bloco drone modo 9; bloco apenas se drones >= caminhao e ao menos duas missoes; 2..5 removidas; primeira termina por ultimo; demais por termino+inicio+ruido de ate 25% Cmax; ordem removida embaralhada; todos slots e k viaveis; menor makespan, desempate menor Cmax drone e menor k*t da insercao, depois sorteio; sem BB extra nem calor; seis ordens ciclicas, sementes pareadas",
+  "anomalias": "tempo nativo >31s: repetir a tripla inteira uma vez, preservar tentativas; se persistir, interromper para investigar",
+  "referencia": "https://doi.org/10.1287/trsc.2022.1192; operador e adaptacao propria",
+  "repeticoes": [],
+  "execucoes_comparativo": 108
+}
