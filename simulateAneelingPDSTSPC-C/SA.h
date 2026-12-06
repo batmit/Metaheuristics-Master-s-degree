@@ -33,6 +33,12 @@ typedef struct EstatisticasSA {
     unsigned long long chamadasReparoRegret, avaliacoesReparoRegret, kicksReconstrucao;
     unsigned long long removidosRegretCaminhao, removidosRegretDrones, reparosRegretInterrompidos;
     unsigned long long melhoriasDiretasBlocoDrone, melhoriasMakespanBlocoDrone;
+    unsigned long long escolhasReparoGreedy, escolhasReparoRegret2;
+    unsigned long long recompensasReparoGreedy, recompensasReparoRegret2;
+    unsigned long long escolhasBlocoCriticoAlternado, escolhasRegret2Alternado;
+    unsigned long long gatilhosBBElite, chamadasBBElite, reutilizacoesBBElite;
+    unsigned long long nosBBElite, melhoriasBBElite, melhoriasGlobaisBBElite;
+    double segundosBBElite;
 } EstatisticasSA;
 
 /* Um unico perfil, ajustavel aqui e em parametrosSARapido(). Tempos em segundos. */
@@ -51,6 +57,8 @@ typedef struct ParametrosSA {
     int minimoAvaliacoes, niveisParada; /* Requisitos da parada por estagnacao. */
     double limiteSegundos;        /* Teto; zero desativa o teto de tempo. */
     bool refinoFinalBB;
+    bool bbPeriodico;             /* Refina a elite apos niveis sem melhora global. */
+    int niveisSemMelhoraBB;
     unsigned long long maxNosBB;  /* Teto por chamada de B&B, inclusive a final. */
     EstatisticasSA *estatisticas;
     int estagnacaoRecursoBB;       /* 0 desativa; 5 = cinco propostas sem melhora aceita. */
@@ -58,7 +66,8 @@ typedef struct ParametrosSA {
     bool apenasGargaloBBCaminhao;   /* Chama apenas se tempoCaminhao > tempoDrones + 1e-9. */
     int perturbacaoCaminhao;       /* 0 off; 1 bridge; 2 bridge+calor; 3 recursos; 4 recursos+bridge;
                                     5 apenas C->D; 6 C->D+BB; 7 reconstrucao greedy; 8 regret-2;
-                                    9 bloco critico de drones. */
+                                    9 bloco critico; 10 adaptativo; 11 insercao ampliada;
+                                    12 regret-2 alternado com bloco critico. */
     int niveisPerturbacao, maxPerturbacoes;
     double gatilhoFracaoT0, reaquecimentoFracaoT0;
     void (*observarNivel)(const RegistroNivelSA *, void *);
@@ -73,7 +82,7 @@ typedef struct PesosMovimentosSA {
 
 enum { NUM_MELHORES_SA = 4 };
 
-/* Perfil ativo: parada natural, macros, regret-2 por estagnacao e B&B final. */
+/* Perfil ativo: parada natural, macros, regret-2 e B&B periodico da elite. */
 ParametrosSA parametrosSARapido(void);
 /* Retorna 1 para parametros finitos e dentro das faixas aceitas. */
 int validarParametrosSA(const ParametrosSA *parametros);

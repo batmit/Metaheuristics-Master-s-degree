@@ -54,4 +54,42 @@ int calcularMakespan(const Instancia *inst, Solucao *solucao);
 int gerarVizinhoAvaliado(const Instancia *inst, const Solucao *atual,
                         Solucao *vizinho, TipoMovimento *tipo);
 
+typedef struct ResultadoRegret {
+    int removidos, removidosCaminhao, removidosDrones, inseridos;
+    int primeiroCliente, primeirasOpcoes;
+    double primeiroRegret;
+    unsigned long long hashRemocao;
+} ResultadoRegret;
+/* Saida independente e alocada; entrada completa preservada. Remocao aleatoria,
+ * por proximidade ou contribuicao. Regret entre melhor caminhao (todas as rotas)
+ * e melhor drone (todos os k). Sem drone, prioridade de insercao.
+ * regret=false usa ordem aleatoria com as mesmas alternativas. */
+int reconstruirParcialRegret(const Instancia *inst, const Solucao *atual,
+                            Solucao *saida, double minimo, double maximo,
+                            bool regret, ResultadoRegret *resultado);
+
+typedef enum RemocaoLNS {
+    REMOCAO_MISTA=-1, REMOCAO_ALEATORIA, REMOCAO_PROXIMIDADE,
+    REMOCAO_CONTRIBUICAO, REMOCAO_CRITICA, REMOCAO_SEGMENTO
+} RemocaoLNS;
+typedef enum ReparoLNS {
+    REPARO_ORDEM_ALEATORIA, REPARO_REGRET_RECURSOS, REPARO_GLOBAL,
+    REPARO_REGRET_ROTAS2, REPARO_REGRET_ROTAS3, REPARO_RUIDO
+} ReparoLNS;
+/* Mesmas garantias da interface anterior. Regret por rotas considera uma
+ * alternativa por caminhao e uma para a frota drone (melhor k).
+ * Ruido perturba a classificacao de insercoes, nunca o custo real publicado. */
+int reconstruirParcialLNS(const Instancia *inst, const Solucao *atual,
+                         Solucao *saida, double minimo, double maximo,
+                         RemocaoLNS remocao, ReparoLNS reparo,
+                         ResultadoRegret *resultado);
+
+/* Extensao experimental: mesma remocao sob a mesma semente entre reparos.
+ * Regret por rota usa a melhor posicao em cada caminhao e o melhor k drone.
+ * Ruido uniforme +/-5% do makespan original apenas na escolha da insercao;
+ * os custos publicados e a aceitacao do SA usam o objetivo verdadeiro. */
+int reconstruirParcialLNS(const Instancia *inst, const Solucao *atual, Solucao *saida,
+                         double minimo, double maximo, RemocaoLNS remocao,
+                         ReparoLNS reparo, ResultadoRegret *resultado);
+
 #endif

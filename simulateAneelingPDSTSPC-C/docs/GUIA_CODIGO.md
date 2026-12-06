@@ -2,6 +2,10 @@
 
 Guia simplificado do código C | Versão enxuta | 06 de novembro de 2026
 
+Atualização de 02/12/2026: o perfil padrão voltou a usar B&B periódico da
+elite após cinco níveis sem melhora. O B&B final está desligado no padrão.
+Veja [a ablação do retorno](RETORNO_BB_OUTUBRO.md) para o efeito medido.
+
 Atualização do perfil em 20/11/2026: `parametrosSARapido()` agora habilita
 remoção parcial + regret-2 (`perturbacaoCaminhao=8`). Os macros e refinamentos
 anteriores são preservados. O catálogo histórico abaixo antecede as funções

@@ -1,0 +1,231 @@
+\documentclass[a4paper,11pt]{article}
+\usepackage{sbpo-template}
+\usepackage[brazil]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{url}
+\usepackage[square]{natbib}
+\usepackage{indentfirst}
+\usepackage{fancyhdr}
+\usepackage{graphicx}
+\usepackage{booktabs}
+
+% Cabecalho, dimensoes e estilo copiados do modelo oficial do SBPO 2026.
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\includegraphics[scale=0.5]{sbpo2026-header-logo.png}}
+\renewcommand{\headruleskip}{-1mm}
+\setlength\headheight{86pt}
+\addtolength{\textheight}{-86pt}
+\setlength{\headsep}{5mm}
+\setlength{\footskip}{4.08003pt}
+
+\title{Uma heurística híbrida de recozimento simulado e branch-and-bound para o PDSTSP com drones coletivos}
+
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+
+% Versao inicial anonimizada para avaliacao; os autores entram apenas apos aceite.
+\vspace{8mm}
+\begin{resumo}
+Este trabalho estuda o problema de entregas paralelas por um caminhão e drones coletivos, no qual uma missão pode ocupar simultaneamente vários drones. Propõe-se uma heurística que combina recozimento simulado, remoção parcial com reinserção regret-2 e refinamento periódico por branch-and-bound das quantidades de drones em soluções da elite. O refinamento fixa a atribuição dos clientes e a ordem das missões; não resolve exatamente o problema completo. Uma ablação fatorial com 60 instâncias, cinco sementes e quatro tratamentos produziu 1.200 soluções validadas. Com regret-2, ligar o refinamento reduziu o gap médio relativo às referências de 2025 de 2,057\% para 1,893\%, mas o intervalo de sensibilidade por instância incluiu zero. O B\&B melhorou 44 execuções, empatou 219 e piorou 37. O ganho observado é pequeno e heterogêneo, embora o refinamento tenha produzido melhoras diretas durante a busca.
+\end{resumo}
+
+\bigskip
+\begin{palchaves}
+Recozimento simulado. Drones coletivos. Branch-and-bound.
+
+\bigskip
+\noindent{Tópicos: Metaheurísticas; logística e transportes.}
+\end{palchaves}
+
+\vspace{8mm}
+\begin{abstract}
+This paper studies parallel delivery by one truck and collective drones, where a mission may simultaneously use several drones. We propose a heuristic combining simulated annealing, partial removal with regret-2 reinsertion, and periodic branch-and-bound refinement of drone quantities in elite solutions. The refinement fixes customer assignments and mission order; it does not solve the complete problem exactly. A factorial ablation on 60 instances, five seeds, and four treatments produced 1,200 validated solutions. With regret-2 enabled, refinement reduced the mean gap relative to the 2025 reference values from 2.057\% to 1.893\%, but an instance-level sensitivity interval included zero. Branch-and-bound improved 44 runs, tied 219, and worsened 37. Its final benefit is small and heterogeneous, although it directly improved incumbent solutions during the search.
+\end{abstract}
+
+\bigskip
+\begin{keywords}
+Simulated annealing. Collective drones. Branch-and-bound.
+
+\bigskip
+\noindent{Paper topics: Metaheuristics; logistics and transportation.}
+\end{keywords}
+
+\newpage
+\section{Introdução}
+
+O planejamento conjunto de um caminhão e drones requer decidir quais clientes
+serão atendidos por cada recurso, a ordem de visita do caminhão e o
+escalonamento das missões aéreas. No \emph{Parallel Drone Scheduling Traveling
+Salesman Problem with Collective Drones} (PDSTSP-C), uma entrega aérea pode
+exigir dois ou mais drones que atuam como uma unidade coletiva. A frota é
+compartilhada entre missões simultâneas, e o objetivo é minimizar o instante
+em que todos os serviços terminam \citep{nguyen2023}. Essa coordenação torna a
+escolha de quantidades de drones inseparável da atribuição dos clientes.
+
+O PDSTSP-C já conta com modelos exatos e heurísticas de reconstrução
+\citep{nguyen2023}. Há também formulações de programação por restrições para
+um caminhão e para extensões com vários caminhões \citep{montemanni2024}.
+Neste trabalho, o recozimento simulado explora atribuições e ordens; um
+reparo regret-2 reconstrói parte da solução; e um branch-and-bound (B\&B)
+tenta melhorar as quantidades de drones em soluções promissoras.
+
+A contribuição é uma implementação em C com três componentes integrados e
+avaliados por ablação. O primeiro é uma busca local com diversidade de
+atribuições e retomadas. O segundo remove parcialmente clientes e os
+reinsere considerando, para cada cliente, as alternativas caminhão e drones.
+O terceiro refina periodicamente uma solução da elite quando os drones são o
+gargalo. O B\&B é limitado em nós e atua sobre um subproblema de ordem e
+atribuição fixas; nenhuma afirmação de otimalidade global decorre dele.
+
+Uma ablação fatorial na versão atual do código compara os quatro tratamentos
+definidos pelas ativações de regret-2 e B\&B periódico. Isso permite medir
+cada efeito sob o outro componente ligado ou desligado, além da interação.
+Um ensaio anterior de 12 instâncias é usado apenas como piloto reproduzido.
+
+\section{Definição do problema}
+
+Seja \(N=\{1,\ldots,n\}\) o conjunto de clientes, \(0\) o depósito e \(m\) o
+número de drones disponíveis. Cada cliente é atendido exatamente uma vez,
+pelo caminhão ou por uma missão aérea. O caminhão percorre um ciclo que começa
+e termina em \(0\). Uma missão do cliente \(j\) utiliza uma quantidade inteira
+\(k_j\) de drones, dentro do conjunto viável \(K_j\), e tem duração
+\(\tau_{j,k_j}\), fornecida pelos dados da instância. As missões partem do
+depósito e retornam a ele; durante o intervalo de execução, seus drones
+permanecem ocupados.
+
+Uma solução é representada por uma partição dos clientes entre caminhão e
+drones, uma sequência \(\pi\) para a rota do caminhão, uma sequência
+\(\sigma\) de missões aéreas e as quantidades \(k_j\). Para a rota,
+\(T_C(\pi)\) é a soma dos tempos dos arcos, incluindo o retorno ao depósito.
+O escalonador determinístico da implementação percorre a ordem \(\sigma\) e
+produz os instantes de término \(f_j\), respeitando a capacidade cumulativa
+da frota. O valor avaliado pela busca é
+\begin{equation}
+ C_{\max}=\max\left\{T_C(\pi),\,T_D(\sigma,k)\right\},
+ \qquad
+ T_D(\sigma,k)=\max_{j\in N_D} f_j,
+ \label{eq:makespan}
+\end{equation}
+com \(T_D=0\) quando não há missão aérea. A restrição de capacidade exige
+\(\sum_{j:\,s_j\le t<f_j} k_j\le m\) em cada instante \(t\), onde \(s_j\) é o
+início da missão \(j\). Os tempos pré-calculados \(\tau_{j,k}\) incorporam os
+parâmetros físicos das instâncias \citep{orlab2025}; o método não os recalcula.
+
+\section{Heurística proposta}
+
+\subsection{Recozimento simulado e soluções da elite}
+
+O método parte de uma rota inicial construída no caminhão e melhorada por
+busca local. Em cada nível de temperatura, avalia até 500 vizinhos. Os
+movimentos podem alterar a ordem do caminhão, transferir clientes entre
+recursos ou modificar quantidades e posições de missões. Movimentos em grupo
+também estão habilitados no perfil atual. Uma candidata de diferença
+\(\Delta=C_{\max}^{\mathrm{cand}}-C_{\max}^{\mathrm{atual}}\) é aceita
+sempre que \(\Delta\le0\); caso contrário, é aceita com probabilidade
+\(\exp(-\Delta/T)\), conforme o princípio do recozimento simulado
+\citep{kirkpatrick1983}. A temperatura inicial é calibrada a partir de
+diferenças positivas observadas em uma cópia da solução, buscando aceitação
+média de \(0{,}8\); a cada nível, aplica-se \(T\leftarrow0{,}99T\).
+
+A implementação conserva o melhor valor encontrado e até três soluções
+adicionais com atribuições distintas de clientes aos recursos, dentro de uma
+folga de 10\% do melhor. Após estagnação, pode executar macromovimentos de
+troca e reconstrução, além de até duas retomadas a partir da elite. O teto de
+30 segundos engloba calibração e busca, mas não obriga o algoritmo a consumi-lo.
+O término natural ocorre pela temperatura final ou por estagnação, esta
+condicionada a pelo menos 200 mil avaliações.
+
+\subsection{Remoção parcial e reinserção regret-2}
+
+O reparo é acionado em até duas ocasiões quando há 20 níveis sem melhora e a
+temperatura caiu a no máximo 15\% da inicial. Cada ativação dispõe de até
+um segundo, limitado pelo prazo global. Remove-se uma fração aleatória de
+5--15\% dos clientes, escolhida por sorteio, proximidade ou contribuição ao
+gargalo. Uma reinserção completa é avaliada antes de substituir o estado.
+
+Para cada cliente removido \(j\), o operador calcula o melhor custo parcial
+\(c_j^C\) ao inseri-lo no caminhão e o melhor custo \(c_j^D\) ao inseri-lo
+nos drones. Neste último caso, examina início, fim e uma posição aleatória
+na sequência de missões, bem como todas as quantidades viáveis de drones.
+Quando há duas classes viáveis, o escore de arrependimento usado na
+implementação é
+\begin{equation}
+ r_j=\left|c_j^D-c_j^C\right|
+     =c_j^{(2)}-c_j^{(1)},
+ \label{eq:regret}
+\end{equation}
+em que \(c_j^{(1)}\) e \(c_j^{(2)}\) são, respectivamente, o menor e o maior
+dos dois custos. Clientes com apenas uma classe viável têm prioridade. Entre
+os demais, escolhe-se o maior \(r_j\), usando o menor custo parcial e a soma
+dos tempos dos recursos para desempatar. Essa prioridade procura evitar
+adiar clientes cuja segunda opção é muito pior. Reparos por remoção e
+reinserção com critérios de regret pertencem à família de busca em grandes
+vizinhanças \citep{ropke2006}; aqui, as duas opções são \emph{classes de
+recurso}, não duas posições equivalentes da mesma rota.
+
+\subsection{Refinamento periódico por branch-and-bound}
+
+Após cinco níveis de temperatura sem melhora do melhor global, o método
+examina a elite. Entre as soluções cujo tempo dos drones excede o do caminhão,
+sorteia uma elegível para refinamento. O B\&B fixa a atribuição dos clientes e
+a ordem \(\sigma\) das missões, variando apenas os valores \(k_j\in K_j\).
+Com a mesma regra determinística de escalonamento, procura reduzir
+\(T_D(\sigma,k)\). O tempo do caminhão é usado como meta: ao alcançar
+\(T_D\le T_C\), uma redução adicional dos drones não diminui
+\(C_{\max}\) para aquela rota. Cada chamada explora no máximo 10 mil nós e
+compartilha o prazo restante do SA.
+
+Um histórico indexado pela sequência de clientes das missões guarda
+cronogramas e limites das buscas anteriores. Se o refinamento reduz o melhor
+makespan da elite, a busca continua a partir da solução refinada. O contador
+de estagnação do B\&B é independente do contador que controla os
+macromovimentos e a parada do SA; essa separação evita desativar
+acidentalmente a diversificação. O B\&B final e o B\&B da rota do caminhão
+permanecem disponíveis no código, mas ficam desligados neste perfil.
+
+Mesmo quando uma chamada termina com prova de otimalidade, a prova se refere
+somente às quantidades de drones sob a ordem e a regra de escalonamento fixas.
+Chamadas encerradas pelo limite de nós ou pela meta fornecem um incumbente,
+sem certificado de ótimo sequer para esse subproblema.
+
+\section{Protocolo experimental}
+
+As instâncias provêm do conjunto público do ORLab \citep{orlab2025}.
+Foram usadas todas as 60 instâncias do conjunto local, com 15 a 200 clientes.
+As referências de 2025 são limites superiores arquivados, não ótimos
+comprovados para todos os casos. O gap relativo de cada execução é
+\begin{equation}
+ \mathrm{gap}(\%)=100\left(C_{\max}/UB_{2025}-1\right).
+ \label{eq:gap}
+\end{equation}
+
+O desenho fatorial alterna regret-2 desligado/ligado e B\&B periódico
+desligado/ligado. O B\&B final permanece desligado nas quatro células.
+São cinco sementes pareadas por instância (11, 29, 47, 71 e 101), totalizando
+300 blocos e 1.200 buscas na mesma versão do código. Os tratamentos são
+executados sequencialmente, com ordem rotativa entre blocos. Assim, cada
+contraste usa a mesma instância e a mesma semente dos dois lados.
+
+Cada busca tem teto de 30 segundos de parede, incluindo a calibração, e
+pode parar antes. A implementação em C11 foi compilada com GCC 10.3.0 e
+\texttt{-O2} em Windows 11. Os 1.200 certificados foram verificados
+independentemente: cobertura única, rota Manhattan, durações das missões,
+capacidade simultânea e igualdade do valor relatado com a
+Equação~\eqref{eq:makespan}. Verificou-se também a monotonicidade da trilha
+do melhor valor. Nenhuma busca atingiu o teto de 30 segundos.
+
+Para a incerteza descritiva, calculamos primeiro o contraste médio das cinco
+sementes em cada instância. Um intervalo percentil de 95\% é obtido com
+20 mil reamostragens das 60 instâncias. Ele descreve a sensibilidade ao
+conjunto estudado, sem pressupor que as sementes de uma instância constituam
+problemas independentes.
+
+\input{resultados_fatoriais}
+
+\bibliographystyle{sbpo}
+\bibliography{referencias}
+\end{document}

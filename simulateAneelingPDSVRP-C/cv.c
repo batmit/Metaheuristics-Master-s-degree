@@ -442,3 +442,192 @@ int gerarVizinhoAvaliado(const Instancia *inst, const Solucao *a, Solucao *b, Ti
     return 1;
 }
 
+
+/* Avalia estado incompleto apenas internamente; cobertura e conferida no fim. */
+static int avaliarParcialRegret(const Instancia *in, Solucao *s)
+{
+    double maior = 0;
+    for (int c = 0; c < s->numCaminhoes; ++c) {
+        RotaCaminhao *r = &s->rotasCaminhao[c];
+        double t = 0; int ant = 0;
+        for (int i = 0; i < r->tamanho; ++i) {
+            t += in->tempoCaminhao[ant][r->rota[i]]; ant = r->rota[i];
+        }
+        r->tempo = t + in->tempoCaminhao[ant][0];
+        maior = fmax(maior, r->tempo);
+    }
+    if (!escalonarMissoesDrone(in, s)) return 0;
+    s->tempoCaminhoes = maior;
+    s->makespan = fmax(maior, s->tempoDrones);
+    s->avaliacaoValida = false;
+    return isfinite(s->makespan);
+}
+
+static int preferirRegret(const Solucao *a, const Solucao *b)
+{
+    return a->makespan < b->makespan - 1e-9 ||
+        (fabs(a->makespan-b->makespan) <= 1e-9 &&
+         a->tempoCaminhoes+a->tempoDrones < b->tempoCaminhoes+b->tempoDrones-1e-9);
+}
+
+int reconstruirParcialLNS(const Instancia *in, const Solucao *a, Solucao *saida,
+                         double minimo, double maximo, RemocaoLNS remocao,
+                         ReparoLNS reparo, ResultadoRegret *resultado)
+{
+    ResultadoRegret local = {0}, *r = resultado ? resultado : &local;
+    *r = local;
+    if (!in || !a || !saida || a == saida || !a->avaliacaoValida ||
+        !isfinite(minimo) || !isfinite(maximo) || minimo <= 0 ||
+        minimo > maximo || maximo > 1 ||
+        remocao < REMOCAO_MISTA || remocao > REMOCAO_SEGMENTO ||
+        reparo < REPARO_ORDEM_ALEATORIA || reparo > REPARO_RUIDO) return 0;
+    if (in->n <= 1) return copiarSolucao(in,a,saida);
+    Solucao trabalho={0}, teste={0}, ct={0}, cd={0}, escolhida={0};
+    int ok=0, *lista=NULL; bool *rem=NULL;
+    if (!alocarSolucao(in,&trabalho) || !alocarSolucao(in,&teste) ||
+        !alocarSolucao(in,&ct) || !alocarSolucao(in,&cd) ||
+        !alocarSolucao(in,&escolhida) || !copiarSolucao(in,a,&trabalho)) goto fim;
+    lista=malloc((size_t)in->n*sizeof *lista); rem=calloc((size_t)in->n,sizeof *rem);
+    if (!lista || !rem) goto fim;
+    double fracao=minimo+(maximo-minimo)*(double)rand()/((double)RAND_MAX+1);
+    int alvo=(int)ceil(fracao*(in->n-1));
+    int modo=remocao==REMOCAO_MISTA ? rand()%3 : (int)remocao;
+    int ancora=1+rand()%(in->n-1), rotaCritica=0, rotaSegmento=-1, inicioSegmento=0;
+    for (int c=1;c<a->numCaminhoes;++c)
+        if (a->rotasCaminhao[c].tempo>a->rotasCaminhao[rotaCritica].tempo) rotaCritica=c;
+    bool droneCritico=a->tempoDrones>a->tempoCaminhoes+1e-9;
+    if (modo==REMOCAO_SEGMENTO) {
+        int total=0;
+        for (int c=0;c<a->numCaminhoes;++c) if (a->rotasCaminhao[c].tamanho)
+            if (rand()%++total==0) rotaSegmento=c;
+        if (rotaSegmento>=0) inicioSegmento=rand()%a->rotasCaminhao[rotaSegmento].tamanho;
+    }
+    for (int h=0;h<alvo;++h) {
+        int j=0,total=0;double maior=-INFINITY;
+        for (int x=1;x<in->n;++x) if (!rem[x]) {
+            if (!modo) {if (rand()%++total==0) j=x;continue;}
+            double valor=-INFINITY; bool critico=false; int segmento=-1;
+            if (modo==1) valor=-in->tempoCaminhao[ancora][x];
+            else {
+                for (int c=0;c<a->numCaminhoes;++c) {
+                    const RotaCaminhao *rota=&a->rotasCaminhao[c];
+                    for (int p=0;p<rota->tamanho;++p) if (rota->rota[p]==x) {
+                        int ant=p?rota->rota[p-1]:0,prox=p+1<rota->tamanho?rota->rota[p+1]:0;
+                        valor=in->tempoCaminhao[ant][x]+in->tempoCaminhao[x][prox]-in->tempoCaminhao[ant][prox];
+                        critico=!droneCritico && c==rotaCritica;
+                        if (c==rotaSegmento) segmento=(p-inicioSegmento+rota->tamanho)%rota->tamanho;
+                    }
+                }
+                for (int p=0;p<a->numMissoesDrone;++p) if (a->missaoDrone[p].cliente==x) {
+                    critico=droneCritico;
+                    valor=INFINITY;
+                    for (int k=1;k<=in->numDrones;++k) if (isfinite(in->tempoDrone[x][k]))
+                        valor=fmin(valor,in->tempoDrone[x][k]*k/in->numDrones);
+                }
+            }
+            /* Normaliza a contribuicao antes de priorizar o recurso critico;
+             * segmentos seguem a ordem ciclica a partir de uma posicao sorteada.
+             * Quando o segmento acaba, completa por contribuicao. */
+            if (modo==REMOCAO_CRITICA) valor=(critico?2.0:0.0)+valor/(1.0+fabs(valor));
+            if (modo==REMOCAO_SEGMENTO) valor=segmento>=0 ? 2.0+(double)(in->n-segmento)/in->n : valor/(1.0+fabs(valor));
+            if (valor>maior || (valor==maior && rand()%2)) {maior=valor;j=x;}
+        }
+        rem[j]=true;lista[h]=j;
+    }
+    r->removidos=alvo;r->hashRemocao=14695981039346656037ULL;
+    for (int j=1;j<in->n;++j) if (rem[j]) r->hashRemocao=(r->hashRemocao^(unsigned)j)*1099511628211ULL;
+    for (int c=0;c<trabalho.numCaminhoes;++c) {
+        RotaCaminhao *rota=&trabalho.rotasCaminhao[c];int n=0;
+        for (int p=0;p<rota->tamanho;++p)
+            if (rem[rota->rota[p]]) ++r->removidosCaminhao;
+            else rota->rota[n++]=rota->rota[p];
+        rota->tamanho=n;
+    }
+    int nd=0;
+    for (int p=0;p<trabalho.numMissoesDrone;++p)
+        if (rem[trabalho.missaoDrone[p].cliente]) ++r->removidosDrones;
+        else trabalho.missaoDrone[nd++]=trabalho.missaoDrone[p];
+    trabalho.numMissoesDrone=nd;
+    for (int i=alvo-1;i>0;--i) {int j=rand()%(i+1),v=lista[i];lista[i]=lista[j];lista[j]=v;}
+    if (!avaliarParcialRegret(in,&trabalho)) goto fim;
+    double escalaRuido=fmax(1.0,a->makespan)*.05;
+    for (int pendentes=alvo;pendentes>0;--pendentes) {
+        int escolhido=-1,opcoesMelhor=3;double rgMelhor=-1,custoMelhor=INFINITY;
+        bool todos=reparo!=REPARO_ORDEM_ALEATORIA && reparo!=REPARO_RUIDO;
+        for (int i=0;i<(todos?pendentes:1);++i) {
+            int j=lista[i];ct.makespan=cd.makespan=INFINITY;
+            double melhores[3]={INFINITY,INFINITY,INFINITY};
+            double ruidoCT=INFINITY,ruidoCD=INFINITY;
+            int totalOpcoes=0;
+            for (int c=0;c<in->numCaminhoes;++c) {
+                double custoRota=INFINITY;
+                for (int p=0;p<=trabalho.rotasCaminhao[c].tamanho;++p) {
+                    if (!copiarSolucao(in,&trabalho,&teste)) goto fim;
+                    inserirCaminhao(in,&teste.rotasCaminhao[c],p,j);
+                    teste.tempoCaminhoes=0;
+                    for (int v=0;v<in->numCaminhoes;++v) teste.tempoCaminhoes=fmax(teste.tempoCaminhoes,teste.rotasCaminhao[v].tempo);
+                    teste.makespan=fmax(teste.tempoCaminhoes,teste.tempoDrones);
+                    custoRota=fmin(custoRota,teste.makespan);
+                    double chave=teste.makespan;
+                    if (reparo==REPARO_RUIDO) chave+=escalaRuido*(2.0*rand()/((double)RAND_MAX+1)-1);
+                    bool preferir=reparo==REPARO_RUIDO?chave<ruidoCT:preferirRegret(&teste,&ct);
+                    if (preferir) {if (!copiarSolucao(in,&teste,&ct)) goto fim;ruidoCT=chave;}
+                }
+                ++totalOpcoes;
+                for (int v=0;v<3;++v) if (custoRota<melhores[v]) {
+                    for (int w=2;w>v;--w) melhores[w]=melhores[w-1];
+                    melhores[v]=custoRota;break;
+                }
+            }
+            for (int k=1;k<=in->numDrones;++k) if (isfinite(in->tempoDrone[j][k]) && in->tempoDrone[j][k]>=0) {
+                if (!copiarSolucao(in,&trabalho,&teste)) goto fim;
+                teste.missaoDrone[teste.numMissoesDrone++]=(MissaoDrone){j,k,0,0};
+                if (!avaliarParcialRegret(in,&teste)) goto fim;
+                double chave=teste.makespan;
+                if (reparo==REPARO_RUIDO) chave+=escalaRuido*(2.0*rand()/((double)RAND_MAX+1)-1);
+                bool preferir=reparo==REPARO_RUIDO?chave<ruidoCD:preferirRegret(&teste,&cd);
+                if (preferir) {if (!copiarSolucao(in,&teste,&cd)) goto fim;ruidoCD=chave;}
+            }
+            if (isfinite(cd.makespan)) {
+                ++totalOpcoes;
+                double custo=cd.makespan;
+                for (int v=0;v<3;++v) if (custo<melhores[v]) {
+                    for (int w=2;w>v;--w) melhores[w]=melhores[w-1];
+                    melhores[v]=custo;break;
+                }
+            }
+            int opcoes=isfinite(cd.makespan)?2:1;
+            Solucao *melhor=(reparo==REPARO_RUIDO?ruidoCD<ruidoCT:preferirRegret(&cd,&ct))?&cd:&ct;
+            double rg=opcoes==2?fabs(cd.makespan-ct.makespan):0;
+            if (reparo==REPARO_GLOBAL) {opcoes=1;rg=0;}
+            if (reparo==REPARO_REGRET_ROTAS2 || reparo==REPARO_REGRET_ROTAS3) {
+                int k=reparo==REPARO_REGRET_ROTAS2?2:3;
+                opcoes=totalOpcoes<k?totalOpcoes:k;rg=0;
+                for (int v=1;v<opcoes;++v) rg+=melhores[v]-melhores[0];
+            }
+            if (escolhido<0 || opcoes<opcoesMelhor ||
+                (opcoes==opcoesMelhor && (rg>rgMelhor+1e-9 ||
+                 (fabs(rg-rgMelhor)<=1e-9 && melhor->makespan<custoMelhor-1e-9)))) {
+                escolhido=i;opcoesMelhor=opcoes;rgMelhor=rg;custoMelhor=melhor->makespan;
+                if (!copiarSolucao(in,melhor,&escolhida)) goto fim;
+            }
+        }
+        if (!r->inseridos) {r->primeiroCliente=lista[escolhido];r->primeirasOpcoes=opcoesMelhor;r->primeiroRegret=rgMelhor;}
+        if (!copiarSolucao(in,&escolhida,&trabalho)) goto fim;
+        memmove(lista+escolhido,lista+escolhido+1,(size_t)(pendentes-escolhido-1)*sizeof *lista);
+        ++r->inseridos;
+    }
+    if (!escalonarMissoesDrone(in,&trabalho) || !calcularMakespan(in,&trabalho)) goto fim;
+    ok=copiarSolucao(in,&trabalho,saida);
+fim:
+    free(lista);free(rem);liberarSolucao(&trabalho);liberarSolucao(&teste);
+    liberarSolucao(&ct);liberarSolucao(&cd);liberarSolucao(&escolhida);return ok;
+}
+
+/* Compatibilidade: preserva o seletor e a sequencia aleatoria do ensaio anterior. */
+int reconstruirParcialRegret(const Instancia *in, const Solucao *a, Solucao *saida,
+                            double minimo, double maximo, bool regret, ResultadoRegret *r)
+{
+    return reconstruirParcialLNS(in,a,saida,minimo,maximo,REMOCAO_MISTA,
+                                regret?REPARO_REGRET_RECURSOS:REPARO_ORDEM_ALEATORIA,r);
+}

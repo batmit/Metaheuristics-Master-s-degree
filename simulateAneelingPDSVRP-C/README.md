@@ -1,6 +1,14 @@
 # Simulated Annealing para o PDSVRP-C
 
-O programa minimiza o instante em que todos os caminhões e drones terminam suas entregas. A saída normal contém somente uma tabela: instância (com a quantidade S de caminhões), valor da literatura, melhor valor validado do algoritmo, gap percentual e tempo de execução. No início aparece apenas o cabeçalho, sem listar resultados salvos; cada configuração acrescenta uma única linha ao encerrar, mesmo quando não houve melhora. As melhorias intermediárias são validadas e salvas sem aparecer na tabela. Com processos paralelos, as linhas seguem a ordem de encerramento. Para consultar os resultados salvos, use `--list`.
+Referências atualizadas em 22/11/2026: a tabela usa a **Melhor referência**
+conhecida nas fontes verificadas, incluindo UBs publicados transferíveis de
+frotas menores e certificados públicos ORLab de 2025 validados. Foram reduzidos
+17 valores. Isso não significa ótimo comprovado nem garantia de recorde mundial.
+Os valores anteriores e a procedência ficam em `references/comparison_sources.json`
+e nas colunas `original_ub`, `source_trucks`, `reference_kind` e `source_url` do catálogo.
+As três incompatibilidades da 126-rc-e continuam com gap `N/C`.
+
+O programa minimiza o instante em que todos os caminhões e drones terminam suas entregas. A saída normal contém somente uma tabela: instância (com a quantidade S de caminhões), melhor referência verificada, melhor valor validado da execução atual, gap percentual e tempo de execução. No início aparece apenas o cabeçalho, sem listar resultados salvos; cada configuração acrescenta uma única linha ao encerrar, mesmo quando não houve melhora. As melhorias intermediárias são validadas e salvas sem aparecer na tabela. Com processos paralelos, as linhas seguem a ordem de encerramento. Para consultar os resultados salvos, use `--list`.
 
 ## Compilar e executar
 
@@ -49,7 +57,7 @@ Execução individual, com semente opcional, usando os arquivos oficiais do cat�
 ./pdsvrp_sa instances/benchmark/large/50-r-e.txt instances/drone_times/tau_kj_50-r-e.txt 2 42
 ```
 
-O gap é `100 * (encontrado - literatura) / literatura`. `--` indica ausência de solução do algoritmo, inclusive em casos ignorados. A coluna Encontrado mostra o melhor certificado acumulado, que pode ter sido obtido em uma execução anterior. Não se copia o valor da literatura para essa coluna.
+O gap é `100 * (encontrado - literatura) / literatura`. `--` indica ausência de solução do algoritmo, inclusive em casos ignorados. Durante a busca, a coluna Encontrado mostra o melhor checkpoint validado da execução atual, e o gap corresponde a esse valor. Se não houver checkpoint recebido, mostra `--`, sem reutilizar o recorde histórico. Com `--list`, a tabela continua mostrando o melhor certificado histórico acumulado. A busca continua partindo do melhor histórico disponível, portanto o resultado atual pode coincidir com ele. Não se copia o valor da literatura para essa coluna.
 
 `N/C` na coluna Gap indica uma referência comprovadamente incompatível com os dados locais: seu valor é menor que um limite inferior calculado diretamente das entradas. Na `126-rc-e`, o cliente 46 está em (14,14), não admite drones e exige no mínimo `2*(14+14)/30*60 = 112` minutos de caminhão. Assim, os UBs 100, 84 e 76 (S=3,4,5) não são alcançáveis com essas entradas. O registro conserva o valor publicado, o limite local e o cliente que o comprova. Os gaps das demais configurações continuam numéricos; passar essa verificação necessária não prova que todos os dados da literatura sejam idênticos.
 
@@ -65,13 +73,13 @@ Use o mesmo `--results` ao consultar com `--list`. O bloqueio acompanha o diret�
 
 `Execucao (s)` mede tempo real com relógio monotônico, desde o lançamento do worker até seu encerramento, incluindo leitura, comunicação e validação dos checkpoints. A linha de encerramento mostra a duração total. `--list` mostra o tempo da última execução registrada, que pode ser diferente da execução que obteve o melhor acumulado. Todas as repetições ficam em `runs` no JSON, com semente, número da repetição e status (concluída, prazo, cancelamento ou erro). Resultados antigos sem medição mostram `--`.
 
-A tabela contém somente instância, melhor literatura, encontrado, gap e tempo de execução. O histórico no JSON continua guardando o status de cada execução. Os metadados de tempos da literatura ficam disponíveis em `references/literature_times.json`, sem coluna na tabela.
+A tabela contém somente instância, melhor referência, encontrado, gap e tempo de execução. O histórico no JSON continua guardando o status de cada execução. Os metadados de tempos da literatura ficam disponíveis em `references/literature_times.json`, sem coluna na tabela.
 
 Sem `--seed`, a semente base vem do horário atual. Para repetir o padrão antigo do lote, use `--seed 42` no mesmo ambiente. A semente efetiva de cada configuração é `(base + 10*clientes + S + 1000003*repeticao) % 2**32`, com repetição começando em zero. Assim, `--seed 42` no lote não significa que todos os workers recebem 42: a `88-c-e/S=2` recebe 924. Na chamada individual com semente explícita, o worker recebe exatamente o valor informado. Windows e Linux podem produzir sequências diferentes de `rand()` com o mesmo número; para comparar versões, mantenha plataforma, compilador, dados e sementes iguais.
 
 ## Algoritmo e validação
 
-A construção inicial usa inserção gulosa de clientes distantes e 2-opt. O SA combina troca, transferência entre recursos, alteração de k drones, 2-opt e reinserção. A cada temperatura faz 500 tentativas e aceita pioras com probabilidade `exp(-delta/T)`. Padrões: alpha=0,99, beta=1,1, gamma=0,95 e temperatura final=0,01. A temperatura inicial é calibrada a partir de 10.
+A construção inicial usa inserção gulosa de clientes distantes e 2-opt. O worker compara essa construção com o melhor certificado histórico da mesma instância e quantidade de caminhões e inicia pela melhor das duas soluções, preservando os horários já validados dos drones. O SA combina troca, transferência entre recursos, alteração de k drones, 2-opt e reinserção. Após 500 tentativas sem melhora global, uma tentativa é substituída por remoção mista de 5% a 15% dos clientes e reinserção gulosa em ordem aleatória, considerando todas as posições de caminhões e todos os k viáveis dos drones. A remoção sorteia entre seleção aleatória, proximidade e contribuição. A cada temperatura faz 500 tentativas e aceita pioras com probabilidade `exp(-delta/T)`. Padrões: alpha=0,99, beta=1,1, gamma=0,95 e temperatura final=0,01. A temperatura inicial é calibrada a partir de 10.
 
 Os drones são escalonados pelo primeiro intervalo viável. Após cinco tentativas sem melhora global, o Branch and Bound refina a ordem e os horários da melhor solução, com k fixo e teto de 100.000 nós. Ele para também quando os drones terminam até o tempo dos caminhões. Atingir esses limites não prova ótimo global.
 
@@ -90,7 +98,7 @@ python3 scripts/verificar_projeto.py
 
 No Windows, use `python`. Esse comando compila os testes em diretório temporário, confere os dados contra o ZIP oficial, verifica 90.000 vizinhos nas 180 configurações, compara BB com enumeração exaustiva, testa trajetórias do SA, persistência, cancelamento e saída somente em tabela. Uma execução integrada de um segundo usa registro isolado; o lote completo não é iniciado e os melhores reais não são alterados. O resumo fica em `output/verificacao.json`.
 
-O registro foi reiniciado: `results/best.json` começa vazio. Na próxima execução, cada configuração recebe seu primeiro certificado validado; depois, somente valores estritamente menores substituem o melhor salvo. Configurações comprovadas continuam ignoradas pelo SA. Os valores da literatura permanecem como referência, e resultados ausentes aparecem como `--`.
+O registro `results/best.json` conserva o melhor certificado validado de cada par instância/S ao longo de todas as execuções. Em 22/11/2026, os históricos locais foram consolidados, recuperando melhorias em 22 configurações. As 180 configurações possuem certificado salvo. Cada repetição parte do melhor disponível no início daquele worker; resultados iguais ou piores não substituem o recorde. Configurações comprovadas continuam ignoradas pelo SA.
 
 ## Estrutura e documentação
 
@@ -139,3 +147,74 @@ soluções para separar o efeito das equações do efeito da busca.
 Explicação do algoritmo: [docs/algoritmo.md](docs/algoritmo.md). Para gerar uma versão PDF, execute `python scripts/gerar_pdf.py` com ReportLab instalado. A execução do algoritmo usa apenas a biblioteca padrão do Python.
 
 Os relatórios de rastreabilidade física estão em `docs/auditorias/`. Logs, certificados antigos, binários obsoletos e scripts de experimentos pontuais foram removidos. Entradas oficiais, referências, auditoria física reproduzível e testes de correção foram preservados.
+
+### Experimento com remocao e regret-2
+
+`python scripts/experimentar_regret2.py --seconds 2 --repetitions 3 --workers 4`
+compara o SA atual, remocao com reparo guloso em ordem aleatoria e remocao com
+regret-2 nas 120 configuracoes grandes, com sementes pareadas e validacao
+independente de cada checkpoint. Fontes, binarios e certificados ficam em
+`output/experimento_regret2`; o registro principal e preservado.
+
+Os perfis experimentais sao selecionados na compilacao por `-DSA_REGRET_MODE=1`
+(greedy) ou `=2` (regret-2). Desde a ativação em 22/11/2026, o padrão é `=1` (remoção mista + guloso); `=0` conserva o SA anterior para comparação. Apos 500 tentativas sem
+melhora global, uma tentativa e substituida por remocao de 5% a 15% dos clientes
+e reparo, submetido ao mesmo criterio de Metropolis. A remocao escolhe entre
+selecao aleatoria, proximidade e contribuicao. O regret compara a melhor
+insercao entre todas as rotas de caminhoes com a melhor opcao drone entre todos
+os k viaveis; clientes sem opcao drone sao reinseridos primeiro.
+
+O ensaio adapta `reconstruirParcialRegretCV` do PDSTSP-C. As alternativas sao
+recursos (caminhoes versus drones), e nao as duas melhores posicoes de uma rota.
+A verificacao completa inclui `scripts/verificar_regret.c`, que confere o valor
+analitico do regret, prioridade sem drone, remocao pareada, cobertura e
+viabilidade nas 180 configuracoes. Para recalcular tabelas de um ensaio completo,
+use os mesmos argumentos com `--summarize`.
+
+
+### Outras remocoes e reinsercoes (experimento LNS)
+
+O experimento `scripts/experimentar_lns.py` testa remocao aleatoria,
+por proximidade, contribuicao, recurso critico e segmento de rota; reparo em
+ordem aleatoria, menor custo global, regret-2/3 entre rotas e insercao com ruido.
+Os controles sao o SA atual e o reparo greedy com remocao mista do ensaio anterior.
+
+```powershell
+python scripts/experimentar_lns.py --phase screen --seconds 2 --repetitions 2 --workers 4 --output output/lns_triagem_20261122
+```
+
+A triagem usa oito instancias distribuidas pelos tamanhos do catalogo, com S=2,5
+(16 configuracoes). A escolha fica em `summary.json`, campo `selected`, pela
+maior reducao media contra `mista_greedy`. Para confirmar a variante escolhida
+em todas as 120 configuracoes grandes e com sementes novas, substitua VARIANTE:
+
+```powershell
+python scripts/experimentar_lns.py --phase confirm --seconds 3 --repetitions 2 --workers 4 --seed-base 1729 --variants base,mista_greedy,VARIANTE --output output/lns_confirmacao_20261122
+```
+
+O reparo mantem fracao 5%-15%, gatilho de 500 tentativas sem melhora e aceitacao
+Metropolis do experimento anterior. `runs.jsonl` guarda certificados e contagens
+de reparos concluidos/melhorias do estado atual. Todo checkpoint e validado em C
+e independentemente em Python. O custo do reparo entra no orcamento de tempo.
+Os fontes ficam congelados em `fontes/`, com hashes no `manifest.json`.
+Use `--resume` com os mesmos argumentos para retomar execucoes completas ja
+registradas; `--summarize --output DIRETORIO` revalida certificados e recalcula
+as tabelas. Destinos existentes nao sao sobrescritos por padrao.
+
+Os operadores sao adaptacoes de familias LNS; nao ha selecao adaptativa de pesos.
+`verificar_lns.c`, incluido em `verificar_projeto.py`, testa as 30 combinacoes
+basicas em todas as 180 configuracoes, alem dos casos sinteticos analiticos.
+Esses ensaios preservaram o algoritmo e o registro de produção. Após sua análise, a remoção mista + guloso foi ativada no executável padrão.
+
+Resultados deste ensaio: [relatorio de remocao e reinsercao de 22/11/2026](docs/auditorias/experimento_lns_20261122.md).
+
+### Consolidar certificados históricos
+
+`python scripts/consolidar_historico.py` faz uma prévia dos certificados em
+`output/`, `docs/` e `results/`, revalidando-os com as entradas oficiais.
+`python scripts/consolidar_historico.py --apply` incorpora somente melhorias
+estritas, preserva o histórico de execuções e cria um backup do registro anterior.
+Custos sem certificado e certificados incompatíveis com os dados oficiais não
+são importados. A origem de cada melhoria fica no relatório JSON e no certificado.
+A consolidação de 22/11/2026 foi aplicada; o próximo lote já usa esses recordes.
+O protocolo de retomada Python/C também revalida os certificados antes da busca.

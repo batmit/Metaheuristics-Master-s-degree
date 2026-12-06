@@ -755,9 +755,16 @@ static int escalonarDesde(const Instancia *inst, Solucao *solucao,
     if (inst->numDrones == 0 || inst->clientes == NULL || inst->tempoDrone == NULL || solucao->missaoDrone == NULL)
         return 0;
 
-    bool *visitado = calloc(inst->n, sizeof *visitado);
-    MissaoDrone *cronograma = calloc(quantidade, sizeof *cronograma);
-    EventoDrone *eventos = malloc((size_t)quantidade * 2 * sizeof *eventos);
+    /* A vizinhanca chama este escalonador muitas vezes. As instancias usuais
+     * cabem na pilha; somente entradas maiores precisam de alocacao. */
+    enum { LIMITE_LOCAL = 256 };
+    bool visitadoLocal[LIMITE_LOCAL] = {false};
+    MissaoDrone cronogramaLocal[LIMITE_LOCAL];
+    EventoDrone eventosLocais[2 * LIMITE_LOCAL];
+    bool dinamico = inst->n > LIMITE_LOCAL;
+    bool *visitado = dinamico ? calloc((size_t)inst->n, sizeof *visitado) : visitadoLocal;
+    MissaoDrone *cronograma = dinamico ? malloc((size_t)quantidade * sizeof *cronograma) : cronogramaLocal;
+    EventoDrone *eventos = dinamico ? malloc((size_t)quantidade * 2 * sizeof *eventos) : eventosLocais;
     PerfilDrone perfil = {eventos,0};
     int sucesso = 0;
     if (visitado == NULL || cronograma == NULL || eventos == NULL) goto finalizar;
@@ -796,20 +803,20 @@ static int escalonarDesde(const Instancia *inst, Solucao *solucao,
         for (int i = 0; i < quantidade; i++)
             solucao->prefixosDrone[i + 1] = fmax(solucao->prefixosDrone[i], cronograma[i].tempoFim);
     }
-    for (int i = 0; i < quantidade; i++)
-        solucao->missaoDrone[i] = cronograma[i];
+    memcpy(solucao->missaoDrone, cronograma, (size_t)quantidade * sizeof *cronograma);
     solucao->tempoDrones = maximo;
     solucao->cronogramaValido = true;
     sucesso = 1;
 
 finalizar:
-    free(visitado);
-    free(cronograma);
-    free(eventos);
+    if (dinamico) {
+        free(visitado);
+        free(cronograma);
+        free(eventos);
+    }
     return sucesso;
 }
 
-//Com muito lixo, a função em sí precisa de pouca coisa
 /* Escalona as missoes e atualiza os caches de prefixos. */
 int escalonarMissoesDrone(const Instancia *inst, Solucao *solucao){
     return escalonarDesde(inst, solucao, NULL, 0);
@@ -1631,7 +1638,8 @@ int perturbarCaminhaoParaDronesCV(const Instancia *in,const Solucao *a,Solucao *
  * segunda opcao: melhor caminhao e melhor configuracao/slot dos drones. */
 static int opcoesRegretCV(const Instancia *in,const Solucao *s,int cliente,
                          Solucao *teste,Solucao *caminhao,Solucao *drone,
-                         double *ct,double *cd,double prazo,ResultadoRegretCV *r)
+                         double *ct,double *cd,double prazo,bool todosSlots,
+                         ResultadoRegretCV *r)
 {
     if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;return -1;}
     double delta;int pos=melhorPosicaoCaminhaoCV(in,s,cliente,&delta);
@@ -1641,9 +1649,11 @@ static int opcoesRegretCV(const Instancia *in,const Solucao *s,int cliente,
     double soma=INFINITY;
     if(clientePodeUsarDrone(in,cliente)) {
         int nd=s->numMissoesDrone,posicoes[3]={0,nd,rand()%(nd+1)};
-        for(int h=0;h<3;h++) {
-            int p=posicoes[h];
-            if((h==1 && p==posicoes[0]) || (h==2 && (p==posicoes[0] || p==posicoes[1]))) continue;
+        int totalSlots=todosSlots?nd+1:3;
+        for(int h=0;h<totalSlots;h++) {
+            int p=todosSlots?h:posicoes[h];
+            if(!todosSlots && ((h==1 && p==posicoes[0]) ||
+               (h==2 && (p==posicoes[0] || p==posicoes[1])))) continue;
             for(int k=1;k<=in->numDrones;k++) {
                 if(prazo>0 && relogioSA()>=prazo) {r->interrompida=true;return -1;}
                 double duracao=in->tempoDrone[cliente][k];if(!isfinite(duracao) || duracao<0) continue;
@@ -1733,9 +1743,9 @@ fim:
     free(rem);liberarSolucao(&trabalho);liberarSolucao(&teste);liberarSolucao(&melhor);return ok;
 }
 
-int reconstruirParcialRegretCV(const Instancia *in,const Solucao *a,Solucao *saida,
+static int reconstruirParcialRegretInternoCV(const Instancia *in,const Solucao *a,Solucao *saida,
                               double minimo,double maximo,bool regret,double prazo,
-                              ResultadoRegretCV *resultado)
+                              bool todosSlots,int limiteRemocao,ResultadoRegretCV *resultado)
 {
     ResultadoRegretCV local={0},*r=resultado?resultado:&local;*r=local;
     if(!isfinite(minimo) || !isfinite(maximo) || minimo<=0 || minimo>maximo || maximo>1 ||
@@ -1755,6 +1765,7 @@ int reconstruirParcialRegretCV(const Instancia *in,const Solucao *a,Solucao *sai
     if(!rem || !lista) goto fim;
     double fracao=minimo+(maximo-minimo)*(double)rand()/((double)RAND_MAX+1.0);
     int alvo=(int)ceil(fracao*(in->n-1));if(alvo<1) alvo=1;
+    if(limiteRemocao>0 && alvo>limiteRemocao) alvo=limiteRemocao;
     int modo=rand()%3,ancora=1+rand()%(in->n-1);
     /* Mesma selecao aleatoria/proximidade/contribuicao da reconstrucao da base. */
     for(int h=0;h<alvo;h++) {
@@ -1797,7 +1808,7 @@ int reconstruirParcialRegretCV(const Instancia *in,const Solucao *a,Solucao *sai
         int escolhido=-1,melhoresOpcoes=3;double maiorRegret=-1,menor=INFINITY,menorSoma=INFINITY;
         for(int i=0;i<(regret?pendentes:1);i++) {
             int j=lista[i];double ct,cd;
-            int status=opcoesRegretCV(in,&trabalho,j,&teste,&caminhao,&drone,&ct,&cd,prazo,r);
+            int status=opcoesRegretCV(in,&trabalho,j,&teste,&caminhao,&drone,&ct,&cd,prazo,todosSlots,r);
             if(status==0) goto fim;
             if(status<0) {ok=1;goto fim;}
             int opcoes=isfinite(cd)?2:1;bool usarDrone=false;
@@ -1846,5 +1857,21 @@ int reconstruirParcialRegretCV(const Instancia *in,const Solucao *a,Solucao *sai
 fim:
     free(rem);free(lista);liberarSolucao(&teste);liberarSolucao(&caminhao);
     liberarSolucao(&drone);liberarSolucao(&trabalho);liberarSolucao(&escolhida);return ok;
+}
+
+int reconstruirParcialRegretCV(const Instancia *in,const Solucao *a,Solucao *saida,
+                              double minimo,double maximo,bool regret,double prazo,
+                              ResultadoRegretCV *resultado)
+{
+    return reconstruirParcialRegretInternoCV(in,a,saida,minimo,maximo,regret,prazo,
+                                             false,0,resultado);
+}
+
+int reconstruirParcialRegretExpandidoCV(const Instancia *in,const Solucao *a,Solucao *saida,
+                                        double minimo,double maximo,double prazo,
+                                        ResultadoRegretCV *resultado)
+{
+    return reconstruirParcialRegretInternoCV(in,a,saida,minimo,maximo,true,prazo,
+                                             true,5,resultado);
 }
 

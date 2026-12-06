@@ -16,6 +16,41 @@ import executar_benchmark as benchmark
 
 
 class RegistroTests(unittest.TestCase):
+    def test_resultado_atual_independe_do_recorde_e_sem_checkpoint_mostra_ausente(self):
+        real_popen = subprocess.Popen
+        code = "print('CHECKPOINT {\"makespan\":120}'); print('CHECKPOINT {\"makespan\":110}')"
+        def launch(*args, **kwargs):
+            return real_popen([sys.executable, '-c', code], **kwargs)
+        with tempfile.TemporaryDirectory(dir=benchmark.ROOT) as directory:
+            registro = benchmark.Registro(Path(directory)/'best.json')
+            entry = registro.data['50-r-e_s4']
+            entry['best'] = {'makespan': 100}
+            with patch.object(benchmark.subprocess, 'Popen', side_effect=launch), \
+                 patch.object(benchmark, 'serializar_inicial', return_value=''), \
+                 patch.object(benchmark, 'validar', side_effect=lambda cert, *args: cert['makespan']):
+                run = benchmark.executar({'instance': '50-r-e', 'trucks': '4'},
+                                         types.SimpleNamespace(seed=42, seconds=0), registro, 0)
+                self.assertEqual(run['makespan'], 110)
+                self.assertEqual(entry['best']['makespan'], 100)
+                self.assertEqual(entry['runs'][-1]['makespan'], 110)
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    benchmark.mostrar(entry, execucao=run)
+                self.assertEqual(output.getvalue().split()[3], '110.000000')
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    benchmark.mostrar(entry)
+                self.assertEqual(output.getvalue().split()[3], '100.000000')
+                code = "pass"
+                run = benchmark.executar({'instance': '50-r-e', 'trucks': '4'},
+                                         types.SimpleNamespace(seed=42, seconds=0), registro, 1)
+                self.assertIsNone(run['makespan'])
+                output = io.StringIO()
+                with contextlib.redirect_stdout(output):
+                    benchmark.mostrar(entry, execucao=run)
+                self.assertEqual(output.getvalue().split()[3], '--')
+                self.assertEqual(entry['best']['makespan'], 100)
+
     def test_replace_bloqueado_temporariamente_tenta_novamente(self):
         with tempfile.TemporaryDirectory(dir=benchmark.ROOT) as directory:
             registro = benchmark.Registro(Path(directory)/'best.json')

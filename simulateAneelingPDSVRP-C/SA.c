@@ -2,6 +2,25 @@
 #include "SA.h"
 #include <math.h>
 #include <stdlib.h>
+#ifdef SA_LNS_TRACE
+#include <stdio.h>
+#endif
+#ifndef SA_LNS_REMOVAL
+#define SA_LNS_REMOVAL -2
+#endif
+#ifndef SA_LNS_REPAIR
+#define SA_LNS_REPAIR 0
+#endif
+
+/* Perfil: 0=base historica, 1=remocao mista+greedy (padrao), 2=regret-2.
+ * Substitui uma tentativa apos 500 tentativas sem melhora global; usa Metropolis.
+ * A calibracao permanece igual entre os tres perfis. */
+#ifndef SA_REGRET_MODE
+#define SA_REGRET_MODE 1
+#endif
+#if SA_REGRET_MODE < 0 || SA_REGRET_MODE > 2
+#error "SA_REGRET_MODE deve ser 0, 1 ou 2"
+#endif
 
 /* Sorteia em [0,1), usado no criterio de aceitacao de Metropolis. */
 static double uniforme(void)
@@ -35,7 +54,8 @@ int calculaTemperaturaInicial(const Instancia *inst, const Solucao *referencia,
     int sucesso = 0;
     if (!alocarSolucao(inst, &base) || !alocarSolucao(inst, &vizinho) ||
         !copiarSolucao(inst, referencia, &base) ||
-        !escalonarMissoesDrone(inst, &base) || !calcularMakespan(inst, &base)) goto fim;
+        (!base.cronogramaValido && !escalonarMissoesDrone(inst, &base)) ||
+        !calcularMakespan(inst, &base)) goto fim;
     double t = 10.0;
     for (;;) {
         int aceitos = 0;
@@ -69,17 +89,40 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao,
     Solucao atual = {0}, vizinho = {0}, melhor = {0};
     int sucesso = 0;
     int semMelhora = 0;
+#if SA_REGRET_MODE
+    int estagnacaoReparo = 0;
+#endif
     EstatisticasSA estatisticas = {0};
     if (!alocarSolucao(inst, &atual) || !alocarSolucao(inst, &vizinho) ||
         !alocarSolucao(inst, &melhor) || !copiarSolucao(inst, solucao, &atual) ||
-        !escalonarMissoesDrone(inst, &atual) || !calcularMakespan(inst, &atual) ||
+        (!atual.cronogramaValido && !escalonarMissoesDrone(inst, &atual)) ||
+        !calcularMakespan(inst, &atual) ||
         !copiarSolucao(inst, &atual, &melhor)) goto fim;
     for (double t = p->tempInicial; t > p->tempFinal;) {
         ++estatisticas.niveis;
         for (int w = 0; w < p->saMax; ++w) {
             ++estatisticas.tentativas;
             ++semMelhora;
-            int resultado = gerarVizinhoAvaliado(inst, &atual, &vizinho, NULL);
+            int resultado;
+#if SA_REGRET_MODE
+            if (++estagnacaoReparo >= 500) {
+                estagnacaoReparo = 0;
+                ResultadoRegret rr={0};
+                ++estatisticas.reparos;
+#if SA_LNS_REMOVAL >= -1
+                resultado = reconstruirParcialLNS(inst,&atual,&vizinho,.05,.15,
+                    (RemocaoLNS)SA_LNS_REMOVAL,(ReparoLNS)SA_LNS_REPAIR,&rr)?1:-1;
+#else
+                resultado = reconstruirParcialRegret(inst,&atual,&vizinho,.05,.15,SA_REGRET_MODE==2,&rr)?1:-1;
+#endif
+#ifdef SA_LNS_TRACE
+                printf("REPAIR %d %d %.17g %.17g\n",resultado,rr.removidos,atual.makespan,
+                       resultado==1?vizinho.makespan:atual.makespan);
+                fflush(stdout);
+#endif
+            } else
+#endif
+            resultado = gerarVizinhoAvaliado(inst, &atual, &vizinho, NULL);
             if (resultado < 0) goto fim;
             if (!resultado) goto publicar;
             double delta = vizinho.makespan - atual.makespan;
@@ -90,6 +133,9 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao,
                 if (atual.makespan < melhor.makespan) {
                     if (!copiarSolucao(inst, &atual, &melhor)) goto fim;
                     semMelhora = 0;
+#if SA_REGRET_MODE
+                    estagnacaoReparo = 0;
+#endif
                     if (!registrarValidado(inst, &melhor, p)) goto fim;
                 }
             }
@@ -101,11 +147,21 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao,
                     ResultadoBB r;
                     double anterior = melhor.makespan;
                     ++estatisticas.chamadasBB;
-                    if (!escalonarMissoesDroneBBLimitado(inst, &melhor, melhor.tempoCaminhoes, 100000, &r) ||
-                        !calcularMakespan(inst, &melhor)) goto fim;
+                    /* O historico pode conter um cronograma melhor que o guloso
+                     * usado para iniciar o BB. Um corte de nos nunca deve piorar
+                     * esse incumbente: refinar em armazenamento separado. */
+                    if (!copiarSolucao(inst, &melhor, &vizinho) ||
+                        !escalonarMissoesDroneBBLimitado(inst, &vizinho, melhor.tempoCaminhoes, 100000, &r) ||
+                        !calcularMakespan(inst, &vizinho)) goto fim;
+                    if (vizinho.makespan <= anterior &&
+                        !copiarSolucao(inst, &vizinho, &melhor)) goto fim;
+                    melhor.branchBoundAplicado = true;
                     estatisticas.nosBB += r.nos;
                     if (r.limiteNosAtingido) ++estatisticas.bbLimitados;
                     if (melhor.makespan < anterior) {
+#if SA_REGRET_MODE
+                        estagnacaoReparo = 0;
+#endif
                         ++estatisticas.melhoriasBB;
                         if (!copiarSolucao(inst, &melhor, &atual)) goto fim;
                         if (!registrarValidado(inst, &melhor, p)) goto fim;
@@ -126,3 +182,4 @@ fim:
     liberarSolucao(&melhor);
     return sucesso;
 }
+

@@ -33,12 +33,19 @@ dependem da máquina e da trajetória da busca.
 O gap usa soluções publicadas como referência e não prova otimalidade.
 Três sementes por instância não estabelecem superioridade geral sobre a
 literatura. [Protocolo e limitações](docs/experimento_bloco_drone_20261120.md).
+Um teste posterior em oito instâncias não observou ganho agregado ao alternar
+regret-2 com o reparo do bloco crítico; essa variante segue experimental
+([resultados](docs/experimento_bloco_alternado_20261127.md)).
 
 ## Apresentação
 
 - [Apresentação técnica do projeto](docs/PORTFOLIO.md).
 - [Experimentos, variantes e decisões](docs/EXPERIMENTOS.md).
+- [Protocolo experimental do artigo SBPO](docs/PROTOCOLO_ARTIGO_SBPO.md) e [resultados da ablação](docs/RESULTADOS_ARTIGO_SBPO.md).
+- [Auditoria do efeito do B&B sobre o makespan](docs/ANALISE_BB_MAKESPAN.md).
+- [Auditoria do histórico de ganhos com B&B](docs/AUDITORIA_HISTORICO_BB.md).
 - [Reprodução dos resultados](docs/REPRODUCIBILIDADE.md).
+- [Configuração automática dos parâmetros com irace](tuning/README.md).
 - [Origem das instâncias](instances/pdstsp-c/README.md).
 
 ## Compilar e executar
@@ -75,6 +82,8 @@ gcc -O2 -std=c11 -Wall -Wextra -pedantic -DMOSTRAR_RECORDES=1 main.c cv.c lerIns
 - [Perturbação somente caminhão → drones e B&B imediato](docs/experimento_unidirecional_20261119.md): comparação com o acionamento final já existente e controle sem os mecanismos antigos.
 - [Bloco crítico dos drones](docs/experimento_bloco_drone_20261120.md): reorganização de missões, quantidades e custo computacional.
 - [Remoção e reparo regret-2](docs/experimento_regret2_20261120.md): acionamento após estagnação, controle ganancioso pareado e custo computacional.
+- [Ruin-and-recreate adaptativo](docs/experimento_ruin_recreate_adaptativo_20261127.md): mais ativações e escolha adaptativa entre greedy/regret-2; variante experimental.
+- [Inserção ampliada nos drones](docs/experimento_insercao_expandida_20261127.md): enumeração de slots para reparos pequenos; variante experimental.
 
 ## Arquivos ativos
 
@@ -100,7 +109,9 @@ clientes e aplica regret-2 entre as melhores alternativas de caminhão e
 drones. Clientes com uma única classe viável têm prioridade. O gatilho exige
 20 níveis sem melhora e temperatura até 15% de T0; permite duas ativações,
 com 1 s por ativação limitado pelo prazo global. Não adiciona reaquecimento.
-Os macros, retomadas e B&B final anteriores continuam habilitados.
+Os macros e retomadas continuam habilitados. Em 01/12/2026, o perfil
+padrão voltou a refinar periodicamente a elite com B&B, após cinco níveis de
+temperatura sem melhora global. O B&B final ficou desligado no padrão.
 
 O modo 0 reproduz a base sem esse operador adicional. Os demais modos são
 experimentais e não são ativados simultaneamente. Consulte o índice de
@@ -112,7 +123,8 @@ A configuração fica em `parametrosSARapido()` (`SA.c`). O teto de 30 segundos
 fica no início de `main.c`; ele é compartilhado pela calibração e busca e não
 precisa ser esgotado. A busca termina pela temperatura final ou por estagnação
 (400 níveis sem melhora e pelo menos 200 mil avaliações). Pode fazer duas
-retomadas e uma chamada final de B&B com até 10 mil nós.
+retomadas e chamadas periódicas de B&B com até 10 mil nós cada, somente quando
+os drones são o gargalo. O histórico de subproblemas evita buscas repetidas.
 
 O CSV contém `instancia`, `melhor_algoritmo`, `literatura_2024`,
 `literatura_2025` e `gap_percentual`. Os tempos são minutos e o gap usa a
@@ -128,6 +140,42 @@ resolve os caminhos a partir da pasta do executável. Execute um processo por
 vez para evitar disputa pelo mesmo CSV.
 
 ## Verificar
+
+### Repetir instancias com gap acima de 5%
+
+Abra `repetir_gap5.exe` para executar 100 buscas por instancia selecionada em
+`resultados/execucao_atual.csv`. A selecao usa o resultado atual comparado a
+referencia de 2025, com gap estritamente maior que 5%. O perfil atual e o teto
+de 30 s por busca sao preservados, com sementes distintas por rodada.
+
+A tabela mostra resultado e gap da rodada, melhor, media, pior e tempo.
+Cada lote cria uma pasta `resultados/repeticoes_gap5_DATA_HORA_N/`, contendo
+`execucoes.csv` (rodadas e sementes) e `resumo.csv` (estatisticas por instancia).
+Os recordes e o CSV usado na selecao permanecem preservados. O tempo medido
+inclui alocacao da solucao, construcao inicial, calibracao e busca; as entradas
+sao carregadas uma vez por instancia, fora desse tempo.
+
+```powershell
+gcc -O2 -std=c11 -Wall -Wextra -pedantic repetir_gap5.c cv.c lerInstancias.c SA.c -lm -o repetir_gap5.exe
+.\repetir_gap5.exe
+```
+
+### Repetir as 22 instancias sem gap zero registrado
+
+Abra `repetir_sem_gap_zero.exe` para executar ate 100 buscas em cada uma das
+22 instancias listadas na consulta de 21/11/2026 (no maximo 2200 buscas).
+A lista e fixa, independente dos CSVs. Ao atingir ou superar a referencia de
+2025 (gap zero ou negativo), encerra as repeticoes da instancia e passa para
+a proxima. O resumo registra a quantidade efetivamente executada.
+Usa o perfil atual, teto de 30 s por busca, sementes distintas e a mesma tabela
+de acompanhamento do lote acima. Cada lote salva `execucoes.csv` e `resumo.csv`
+em uma nova pasta `resultados/repeticoes_sem_gap_zero_DATA_HORA_N/`.
+Os recordes existentes sao preservados.
+
+```powershell
+gcc -O2 -std=c11 -Wall -Wextra -pedantic repetir_sem_gap_zero.c cv.c lerInstancias.c SA.c -lm -o repetir_sem_gap_zero.exe
+.\repetir_sem_gap_zero.exe
+```
 
 ```powershell
 python tests/executar.py

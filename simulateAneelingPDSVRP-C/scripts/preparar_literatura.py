@@ -1,5 +1,6 @@
 """Transcricao auditavel das tabelas COR 2024 (3/4) e MIC 2024 (1, p.140)."""
 import csv
+import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,8 +68,8 @@ LARGE = '''50-r-e 69 112 62 104 62 100 61 100
 200-r-e 105 216 77 148 60 120 52 120'''
 
 
-def main():
-    """Transcreve os valores publicados e conserva LB, UB, prova e origem separadamente."""
+def construir_catalogo():
+    """Base publicada + melhores UBs transferiveis e certificados publicos validados."""
     rows = []
     for line in SMALL.splitlines():
         name, *values = line.split()
@@ -90,15 +91,64 @@ def main():
             assert lb <= ub
             rows.append(dict(instance=name, trucks=trucks, lb=lb, ub=ub,
                              proven=int(lb == ub), source=source))
+    # As tabelas originais ficam acima, sem reescrever seus numeros. Os novos
+    # UBs sao derivados das fontes auditadas; nunca de recordes locais do SA.
+    from auditar_referencias_atuais import cor, orlab
+    from executar_benchmark import validar
+    anteriores = cor()
+    publicos = orlab()  # Reconstroi e valida os 60 certificados contra tau local.
+    originais = [dict(r) for r in rows]
+    details = {}
+    for row in rows:
+        name, trucks = row['instance'], row['trucks']
+        candidates = []
+        for previous in originais:
+            if previous['instance'] == name and previous['trucks'] <= trucks:
+                candidates.append(dict(ub=previous['ub'], source=previous['source'],
+                    source_trucks=previous['trucks'], kind='published',
+                    url=('https://doi.org/10.1016/j.cor.2023.106514' if previous['source'].startswith('COR')
+                         else 'https://doi.org/10.1007/978-3-031-62912-9_13')))
+        for previous in anteriores:
+            if previous['instance'] == name and previous['trucks'] <= trucks:
+                candidates.append(dict(ub=previous['ub'], source=f"COR-preprint-v1-T{previous['table']}",
+                    source_trucks=previous['trucks'], kind='published_preprint',
+                    url='https://arxiv.org/html/2307.03523v1'))
+        for previous in publicos:
+            if previous['instance'] == name:
+                cert = dict(previous['certificate'],
+                            routes=[*previous['certificate']['routes'], *[[] for _ in range(trucks-1)]])
+                validar(cert, name, trucks)
+                candidates.append(dict(ub=previous['ub'], source='ORLab2025-PDSTSP-c-CP-interval',
+                    source_trucks=1, kind='public_validated_certificate',
+                    url='https://orlab.com.vn/download/data-and-results-of-pdstsp-c-and-pdsop-c/'))
+        # Empates preferem o mesmo S e uma publicacao a material publico adicional.
+        best = min(candidates, key=lambda c: (c['ub'], c['source_trucks'] != trucks,
+                                             c['kind'] == 'public_validated_certificate'))
+        original = row['ub']
+        row.update(ub=best['ub'], source=best['source'], original_ub=original,
+                   original_source=row['source'],
+                   source_trucks=best['source_trucks'], reference_kind=best['kind'],
+                   source_url=best['url'], reference_date='2026-11-22')
+        details[f'{name}_s{trucks}'] = dict(original_ub=original, selected=best,
+            transferred=best['source_trucks'] < trucks,
+            note='Caminhoes adicionais podem ficar ociosos. Resultados publicos nao implicam prova de otimo.')
     expected = {(p.stem, s) for p in (ROOT/'instances/benchmark').glob('*/*.txt')
                 for s in ((2, 3) if p.parent.name == 'small' else (2, 3, 4, 5))}
     assert len(rows) == 180 and {(r['instance'], r['trucks']) for r in rows} == expected
     assert sum(r['proven'] for r in rows) == 60
+    return rows, details
+
+
+def main():
+    """Gera o catalogo operacional e a proveniencia sem alterar certificados do SA."""
+    rows, details = construir_catalogo()
     path = ROOT/'instances/literature_pdsvrp_c.csv'
     with path.open('w', newline='', encoding='utf-8') as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+    (ROOT/'references/comparison_sources.json').write_text(
+        json.dumps(details, indent=2, ensure_ascii=False)+'\n', encoding='utf-8')
     print('Catalogo: 180 configuracoes, 60 otimos comprovados, 120 abertas.')
 
 

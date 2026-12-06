@@ -39,7 +39,7 @@ static int proporCalibracaoSA(const Instancia *inst,const Solucao *a,Solucao *b,
     return gerarVizinhoAvaliadoConfigurado(inst,a,b,NULL,NULL,p->movimentosGrupo);
 }
 
-/* Perfil ativo: movimentos locais, diversidade e reparo regret-2 por estagnacao. */
+/* Perfil ativo: regret-2 e refinamento periodico da elite como em outubro. */
 ParametrosSA parametrosSARapido(void)
 {
     return (ParametrosSA){
@@ -50,7 +50,8 @@ ParametrosSA parametrosSARapido(void)
         .folgaElite=.10, .niveisSemMelhoraRetomada=20, .maxRetomadas=2,
         .reaquecimento=.15, .limiteSegundos=30,
         .minimoAvaliacoes=200000, .niveisParada=400,
-        .refinoFinalBB=true, .maxNosBB=10000, .segundosPorBB=.02,
+        .refinoFinalBB=false, .bbPeriodico=true, .niveisSemMelhoraBB=5,
+        .maxNosBB=10000, .segundosPorBB=.02,
         .perturbacaoCaminhao=8, /* Remocao parcial + regret-2 entre recursos. */
         .niveisPerturbacao=20,.maxPerturbacoes=2,.gatilhoFracaoT0=.15,.reaquecimentoFracaoT0=.30,
         .segundosTrocaRecursos=1
@@ -63,7 +64,7 @@ int validarParametrosSA(const ParametrosSA *parametros)
     if (parametros == NULL)
         return 0;
 
-    return parametros->perturbacaoCaminhao>=0 && parametros->perturbacaoCaminhao<=9 &&
+    return parametros->perturbacaoCaminhao>=0 && parametros->perturbacaoCaminhao<=12 &&
         (parametros->perturbacaoCaminhao<3 ||
          (isfinite(parametros->segundosTrocaRecursos) && parametros->segundosTrocaRecursos>0)) &&
         (!parametros->perturbacaoCaminhao ||
@@ -72,6 +73,7 @@ int validarParametrosSA(const ParametrosSA *parametros)
           isfinite(parametros->reaquecimentoFracaoT0) &&
           parametros->reaquecimentoFracaoT0>parametros->gatilhoFracaoT0 && parametros->reaquecimentoFracaoT0<=1)) &&
         parametros->estagnacaoRecursoBB>=0 && isfinite(parametros->segundosPorBB) &&
+        (!parametros->bbPeriodico || parametros->niveisSemMelhoraBB>0) &&
         parametros->segundosPorBB>=0 &&
         parametros->minimoAvaliacoes >= 0 && parametros->niveisParada >= 0 &&
         isfinite(parametros->alpha) &&
@@ -191,10 +193,10 @@ finalizar:
 /* Os dois destinos sao previamente alocados para a mesma instancia. */
 static void copiarSolucao(const Solucao *origem, Solucao *destino)
 {
-    for (int i = 0; i < origem->numMissoesCaminhao; i++)
-        destino->missaoCaminhao[i] = origem->missaoCaminhao[i];
-    for (int i = 0; i < origem->numMissoesDrone; i++)
-        destino->missaoDrone[i] = origem->missaoDrone[i];
+    memcpy(destino->missaoCaminhao, origem->missaoCaminhao,
+           (size_t)origem->numMissoesCaminhao * sizeof *origem->missaoCaminhao);
+    memcpy(destino->missaoDrone, origem->missaoDrone,
+           (size_t)origem->numMissoesDrone * sizeof *origem->missaoDrone);
     destino->numMissoesCaminhao = origem->numMissoesCaminhao;
     destino->numMissoesDrone = origem->numMissoesDrone;
     destino->makespan = origem->makespan;
@@ -306,6 +308,116 @@ int atualizarEliteDiversaSA(const Instancia *inst,const Solucao *c,Solucao melho
     return 1;
 }
 
+typedef struct EntradaBBElite {
+    MissaoDrone *missoes;
+    int quantidade;
+    double tempo;
+    unsigned long long maxNos;
+    ResultadoBB resultado;
+} EntradaBBElite;
+
+typedef struct HistoricoBBElite {
+    EntradaBBElite *entradas;
+    size_t quantidade, capacidade;
+} HistoricoBBElite;
+
+static void liberarHistoricoBBElite(HistoricoBBElite *h)
+{
+    for(size_t i=0;i<h->quantidade;i++) free(h->entradas[i].missoes);
+    free(h->entradas);
+}
+
+/* O subproblema fixa a ordem dos clientes; quantidades e horarios sao otimizados. */
+static size_t localizarBBElite(const HistoricoBBElite *h, const Solucao *s)
+{
+    for(size_t i=0;i<h->quantidade;i++) {
+        const EntradaBBElite *e=&h->entradas[i];
+        if(e->quantidade!=s->numMissoesDrone) continue;
+        int j=0;
+        while(j<e->quantidade && e->missoes[j].cliente==s->missaoDrone[j].cliente) j++;
+        if(j==e->quantidade) return i;
+    }
+    return h->quantidade;
+}
+
+static bool repetirBBElite(const EntradaBBElite *e,const Solucao *s,unsigned long long maxNos)
+{
+    if(e->resultado.motivo==BB_OTIMO || e->tempo<=s->tempoCaminhao) return false;
+    if(e->resultado.motivo==BB_META_ATINGIDA) return true;
+    return e->maxNos!=0 && (maxNos==0 || maxNos>e->maxNos);
+}
+
+static int guardarBBElite(HistoricoBBElite *h,size_t indice,const Solucao *s,
+                          unsigned long long maxNos,ResultadoBB resultado)
+{
+    if(indice==h->quantidade) {
+        if(h->quantidade==h->capacidade) {
+            size_t nova=h->capacidade?2*h->capacidade:16;
+            void *p=realloc(h->entradas,nova*sizeof *h->entradas);
+            if(!p) return 0;
+            h->entradas=p;h->capacidade=nova;
+        }
+        MissaoDrone *missoes=malloc((size_t)(s->numMissoesDrone?s->numMissoesDrone:1)*sizeof *missoes);
+        if(!missoes) return 0;
+        h->entradas[indice]=(EntradaBBElite){.missoes=missoes,.quantidade=s->numMissoesDrone};
+        h->quantidade++;
+    }
+    EntradaBBElite *e=&h->entradas[indice];
+    memcpy(e->missoes,s->missaoDrone,(size_t)s->numMissoesDrone*sizeof *e->missoes);
+    e->tempo=s->tempoDrones;e->maxNos=maxNos;e->resultado=resultado;
+    return 1;
+}
+
+/* Sorteia uma elite elegivel, aplica o cronograma conhecido ou busca com B&B. */
+static int refinarElitePeriodicoSA(const Instancia *inst,Solucao melhores[NUM_MELHORES_SA],
+    int *quantidade,unsigned long long maxNos,double prazo,double folga,
+    HistoricoBBElite *h,EstatisticasSA *estat)
+{
+    int elegiveis[NUM_MELHORES_SA],total=0;
+    for(int i=0;i<*quantidade;i++) {
+        Solucao *s=&melhores[i];
+        if(s->tempoDrones<=s->tempoCaminhao+1e-9) continue;
+        size_t indice=localizarBBElite(h,s);
+        if(indice==h->quantidade || h->entradas[indice].tempo<s->tempoDrones-1e-9 ||
+           repetirBBElite(&h->entradas[indice],s,maxNos)) elegiveis[total++]=i;
+    }
+    if(!total) return 1;
+    int escolhido=elegiveis[rand()%total];
+    Solucao refinada={0};Instancia dimensoes={.n=inst->n,.numDrones=inst->numDrones};
+    alocarSolucao(&dimensoes,&refinada);
+    int ok=0;
+    if(!refinada.missaoCaminhao || !refinada.missaoDrone || !refinada.prefixosDrone) goto fim;
+    copiarSolucao(&melhores[escolhido],&refinada);
+    size_t indice=localizarBBElite(h,&refinada);
+    bool executar=indice==h->quantidade || repetirBBElite(&h->entradas[indice],&refinada,maxNos);
+    if(indice<h->quantidade) {
+        EntradaBBElite *e=&h->entradas[indice];
+        if(e->tempo<refinada.tempoDrones-1e-9) {
+            memcpy(refinada.missaoDrone,e->missoes,(size_t)e->quantidade*sizeof *e->missoes);
+            if(!escalonarMissoesDrone(inst,&refinada) || !calcularMakespan(inst,&refinada)) goto fim;
+        }
+        estat->reutilizacoesBBElite++;
+    }
+    if(executar && (prazo<=0 || relogioSA()<prazo)) {
+        double inicio=relogioSA();ResultadoBB resultado={0};
+        double tempo=escalonarMissoesDroneBBPrazo(inst,refinada.missaoDrone,
+            refinada.numMissoesDrone,maxNos,refinada.tempoCaminhao,prazo,&resultado);
+        estat->chamadasBBElite++;estat->nosBBElite+=resultado.nos;
+        estat->segundosBBElite+=relogioSA()-inicio;
+        if(!isfinite(tempo) || resultado.motivo==BB_ERRO ||
+           !escalonarMissoesDrone(inst,&refinada) || !calcularMakespan(inst,&refinada)) goto fim;
+        if(!guardarBBElite(h,indice,&refinada,maxNos,resultado)) goto fim;
+    }
+    double antes=melhores[escolhido].makespan,global=melhores[0].makespan;
+    if(refinada.makespan<antes-1e-9) estat->melhoriasBBElite++;
+    atualizarEliteDiversaSA(inst,&refinada,melhores,quantidade,folga);
+    if(melhores[0].makespan<global-1e-9) estat->melhoriasGlobaisBBElite++;
+    ok=1;
+fim:
+    liberarSolucao(&refinada);
+    return ok;
+}
+
 /* Refina somente o melhor cronograma, sem historico nem escolha de outra elite. */
 static int refinarMelhorSA(const Instancia *inst, Solucao *melhor, unsigned long long maxNos,
                           EstatisticasSA *estat)
@@ -368,6 +480,8 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
     Solucao atual = {0}, candidata = {0}, auxiliarPerturbacao = {0};
     Solucao melhores[NUM_MELHORES_SA] = {0};
     int quantidadeMelhores = 0;
+    HistoricoBBElite historicoBB={0};
+    unsigned long long alternadorBlocoRegret=0;
     
     Instancia dimensoes = {.n = inst->n, .numDrones = inst->numDrones};
     
@@ -399,9 +513,11 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
     double temperatura = parametros->tempInicial;
     PesosMovimentosSA pesos = inicializarPesosMovimentosSA();
     int niveisSemMelhora = 0;
+    int niveisSemMelhoraBB = 0;
     int estagnacaoRetomada=0;
     int semMelhoraCaminhao=0,semMelhoraDrone=0;
     int estagnacaoPerturbacao=0,nivelObservado=0;
+    double pesoReparoGreedy=1.0,pesoReparoRegret2=1.0;
     if(parametros->observarNivel) {
         RegistroNivelSA r={0,temperatura,melhores[0].makespan,atual.makespan,0,0};
         parametros->observarNivel(&r,parametros->contextoObservador);
@@ -517,8 +633,26 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
                 Solucao aux = atual; atual = candidata; candidata = aux;
             }
         }
-        if (melhores[0].makespan < melhorInicioNivel) niveisSemMelhora = 0;
-        else niveisSemMelhora++;
+        if (melhores[0].makespan < melhorInicioNivel) {
+            niveisSemMelhora = 0;
+            niveisSemMelhoraBB = 0;
+        } else {
+            niveisSemMelhora++;
+            niveisSemMelhoraBB++;
+        }
+        if(parametros->bbPeriodico && niveisSemMelhoraBB>=parametros->niveisSemMelhoraBB &&
+           (parametros->limiteSegundos<=0 || relogioSA()-inicioBusca<parametros->limiteSegundos)) {
+            double antes=melhores[0].makespan;
+            double prazo=parametros->limiteSegundos>0?inicioBusca+parametros->limiteSegundos:0;
+            estat->gatilhosBBElite++;
+            if(!refinarElitePeriodicoSA(inst,melhores,&quantidadeMelhores,parametros->maxNosBB,
+                prazo,parametros->folgaElite,&historicoBB,estat)) goto finalizar;
+            if(melhores[0].makespan<antes-1e-9) {
+                copiarSolucao(&melhores[0],&atual);
+                niveisSemMelhora=0;
+            }
+            niveisSemMelhoraBB=0;
+        }
         if(parametros->limiteSegundos>0 && relogioSA()-inicioBusca>=parametros->limiteSegundos) {
             estat->terminouPorTempo=true;break;
         }
@@ -538,6 +672,22 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
             melhores[0].numMissoesCaminhao>=(parametros->perturbacaoCaminhao>=3?2:8))) {
             double inicio=relogioSA();estat->tentativasPerturbacao++;
             estagnacaoPerturbacao=0;
+            int modoPerturbacao=parametros->perturbacaoCaminhao;
+            if(modoPerturbacao==10) {
+                double sorteio=(double)rand()/((double)RAND_MAX+1.0);
+                modoPerturbacao=sorteio < pesoReparoGreedy/(pesoReparoGreedy+pesoReparoRegret2)?7:8;
+                if(modoPerturbacao==7) estat->escolhasReparoGreedy++;
+                else estat->escolhasReparoRegret2++;
+            }
+            if(modoPerturbacao==12) {
+                bool blocoAplicavel=melhores[0].tempoDrones>=melhores[0].tempoCaminhao-1e-9 &&
+                    melhores[0].numMissoesDrone>=2;
+                modoPerturbacao=blocoAplicavel && alternadorBlocoRegret%2==1?9:8;
+                alternadorBlocoRegret++;
+                if(modoPerturbacao==9) estat->escolhasBlocoCriticoAlternado++;
+                else estat->escolhasRegret2Alternado++;
+            }
+            double melhorAntesReparo=melhores[0].makespan;
             double prazo=inicio+parametros->segundosTrocaRecursos;
             if(parametros->limiteSegundos>0) prazo=fmin(prazo,inicioBusca+parametros->limiteSegundos);
             /* Ate tres cortes diferentes para evitar um kick imediatamente anulado. */
@@ -545,13 +695,16 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
                 ResultadoPerturbacaoRecursos r={0};ResultadoRegretCV rr={0};bool combinou=false;
                 if(parametros->perturbacaoCaminhao>=7) {
                     if(relogioSA()>=prazo) break;
-                    int ok=parametros->perturbacaoCaminhao==9?
+                    int ok=modoPerturbacao==9?
                         perturbarBlocoDroneCV(inst,&melhores[0],&candidata,prazo,&rr):
+                        modoPerturbacao==11?
+                        reconstruirParcialRegretExpandidoCV(inst,&melhores[0],&candidata,
+                        parametros->fracaoMinima,parametros->fracaoMaxima,prazo,&rr):
                         reconstruirParcialRegretCV(inst,&melhores[0],&candidata,
                         parametros->fracaoMinima,parametros->fracaoMaxima,
-                        parametros->perturbacaoCaminhao==8,prazo,&rr);
+                        modoPerturbacao==8,prazo,&rr);
                     if(!ok) goto finalizar;
-                    if(parametros->perturbacaoCaminhao==9 && !rr.interrompida) {
+                    if(modoPerturbacao==9 && !rr.interrompida) {
                         estat->melhoriasDiretasBlocoDrone+=candidata.tempoDrones<melhores[0].tempoDrones-1e-9;
                         estat->melhoriasMakespanBlocoDrone+=candidata.makespan<melhores[0].makespan-1e-9;
                     }
@@ -620,6 +773,15 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
                     estat->reaquecimentosPerturbacao++;
                 }
             }
+            if(parametros->perturbacaoCaminhao==10) {
+                double recompensa=melhores[0].makespan<melhorAntesReparo-1e-9?5.0:perturbou?1.0:0.0;
+                double *peso=modoPerturbacao==7?&pesoReparoGreedy:&pesoReparoRegret2;
+                *peso=fmax(0.1,0.8*(*peso)+0.2*recompensa);
+                if(recompensa>0) {
+                    if(modoPerturbacao==7) estat->recompensasReparoGreedy++;
+                    else estat->recompensasReparoRegret2++;
+                }
+            }
             estat->segundosPerturbacao+=relogioSA()-inicio;
         }
         if(estagnacaoRetomada>=parametros->niveisSemMelhoraRetomada &&
@@ -670,6 +832,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
     sucesso = 1;
 
 finalizar:
+    liberarHistoricoBBElite(&historicoBB);
     liberarSolucao(&atual);
     liberarSolucao(&candidata);
     liberarSolucao(&auxiliarPerturbacao);

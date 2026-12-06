@@ -7,6 +7,7 @@
 typedef struct EstatisticasSA {
     unsigned long long tentativas, niveis, chamadasBB, nosBB, melhoriasBB;
     unsigned long long bbLimitados;
+    unsigned long long reparos;
 } EstatisticasSA;
 
 typedef struct ParametrosSA {
@@ -29,6 +30,8 @@ int calculaTemperaturaInicial(const Instancia *inst, const Solucao *referencia,
 /* Busca: saMax tentativas por nivel, T *= alpha, Metropolis.
  * Apos 5 tentativas sem melhora global, refina a melhor por BB, sem repetir
  * os mesmos clientes/k ja refinados. Meta = maior rota dos caminhoes.
+ * Padrao: remocao mista (5%-15%) + greedy apos 500 tentativas sem melhora;
+ * candidato passa por Metropolis. Preserva cronograma inicial ja valido.
  * Publica melhor solucao; 1 sucesso, 0 erro. Sem corte de tempo.
  * Inicializar srand uma unica vez no chamador. */
 int simulatedAnnealing(const Instancia *inst, Solucao *solucao,

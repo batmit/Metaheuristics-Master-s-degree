@@ -1,6 +1,6 @@
 # 1. O problema em poucas palavras
 
-PDSVRP-C | Guia da implementação | 6 de novembro de 2026
+PDSVRP-C | Guia da implementação | atualizado em 22 de novembro de 2026
 
 O objetivo é entregar todos os pedidos usando vários caminhões e uma frota compartilhada de drones. Alguns pedidos precisam de vários drones trabalhando juntos. Caminhões e drones partem do mesmo depósito e trabalham em paralelo.
 
@@ -42,7 +42,7 @@ As tabelas de drones fornecem uma duração por cliente e por quantidade k. O c�
 5. Melhoramos cada rota com 2-opt: invertemos trechos enquanto houver redução de custo.
 6. Recalculamos e validamos a solução inteira antes de publicar o primeiro certificado.
 
-Todos os clientes começam nos caminhões. A busca poderá transferir alguns para os drones. Essa construção fornece uma solução de partida; não pretende demonstrar que a atribuição inicial é ótima.
+Na construção nova, todos os clientes começam nos caminhões. Antes da busca, o worker compara essa construção com o melhor certificado salvo da mesma instância/S e usa o menor makespan. Rotas, atribuições e horários históricos são revalidados em C e Python. A calibração e a entrada do SA preservam esses horários; o BB usa uma cópia e só substitui o incumbente se não piorar o makespan. A busca poderá transferir clientes entre caminhões e drones. Essa construção fornece uma solução de partida; não pretende demonstrar que a atribuição inicial é ótima.
 
 **Representação:** cada caminhão possui seu próprio vetor ordenado de clientes. As missões guardam cliente, k, início e fim. Cópias de soluções usam vetores independentes para que uma mudança no vizinho não altere o estado atual.
 
@@ -59,6 +59,20 @@ Um vizinho é uma pequena mudança na solução atual. O programa sorteia unifor
 - **Reinserção:** retira um cliente e o recoloca em outra posição da mesma rota.
 
 Dentro do tipo escolhido, o programa sorteia as posições, o cliente ou a quantidade necessários. Só quantidades com tempo finito são consideradas; não se presume que todo k maior que o mínimo seja viável.
+
+## Remoção mista e reinserção gulosa
+
+A cada 500 tentativas sem melhorar o melhor global, uma tentativa local é
+substituída pela remoção de uma fração uniforme entre 5% e 15% dos clientes,
+arredondando a quantidade para cima. O seletor é sorteado com chances iguais:
+aleatório, proximidade de uma âncora ou maior contribuição estimada de custo.
+Os custos de remoção são medidos antes das retiradas.
+
+Os clientes removidos são embaralhados. Para cada um, o reparo avalia todas as
+posições em todas as rotas e todos os k viáveis dos drones; escolhe o menor
+makespan parcial. Nos empates, usa a menor soma entre o maior tempo de caminhão
+e o tempo dos drones. A solução completa é validada e passa por Metropolis.
+O reparo usa a solução atual; a melhor solução global fica guardada à parte.
 
 ## Como o custo é atualizado com pouco trabalho
 
@@ -86,7 +100,9 @@ melhor = atual
 T = temperatura_calibrada
 enquanto T > 0,01:
     repetir 500 vezes:
-        vizinho = pequena_mudanca(atual)
+        se 500 tentativas sem melhora global desde o ultimo reparo:
+            vizinho = remocao_mista_e_reparo_guloso(atual)
+        senao: vizinho = pequena_mudanca(atual)
         delta = custo(vizinho) - custo(atual)
         aceitar se delta < 0 ou sorteio < exp(-delta / T)
         se aceito: atual = vizinho

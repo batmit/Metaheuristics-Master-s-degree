@@ -14,7 +14,8 @@ gcc -O2 -std=c11 -Wall -Wextra -pedantic main.c cv.c lerInstancias.c SA.c -lm -o
 python tests/executar.py
 ```
 
-O perfil padrão habilita regret-2. A suíte executa 18 testes C e a integração
+O perfil padrão habilita regret-2 e B&B periódico da elite após cinco níveis
+sem melhora. O B&B final está desligado. A suíte executa 18 testes C e a integração
 de persistência do CSV em pastas temporárias. O programa principal usa uma
 semente baseada no relógio; seus lotes não são um protocolo de sementes fixas.
 
@@ -31,6 +32,11 @@ Argumentos: grupo, instância, semente e modo. Use 0 para a base anterior,
 missões, tempos, estatísticas e trilha. O runner não altera o relatório de
 recordes. Não force um quinto argumento opcional, pois ele desativa macros
 e retomadas antigas e muda o controle experimental.
+
+Com o sétimo argumento (controle do B&B final), o runner desliga o B&B
+periódico para preservar a ablação do artigo de 01/12/2026. O oitavo
+argumento controla explicitamente o B&B periódico; o ensaio do retorno usa
+`8 0 0 0/1` após instância e semente.
 
 Sementes iguais são reproduzíveis no mesmo ambiente quando o limite de
 parede não interfere. `rand()` depende da implementação C; compiladores e

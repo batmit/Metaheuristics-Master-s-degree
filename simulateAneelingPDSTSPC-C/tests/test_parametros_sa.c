@@ -10,8 +10,15 @@ int main(void)
     assert(padrao.perturbacaoCaminhao == 8 && padrao.niveisPerturbacao == 20);
     assert(padrao.maxPerturbacoes == 2 && padrao.gatilhoFracaoT0 == .15);
     assert(validarParametrosSA(&padrao));
-    assert(!validarParametrosSA(NULL));
+    ParametrosSA bbInvalido = padrao;
+    bbInvalido.niveisSemMelhoraBB = 0; assert(!validarParametrosSA(&bbInvalido));
+    bbInvalido.bbPeriodico = false; assert(validarParametrosSA(&bbInvalido));
     ParametrosSA p = padrao;
+    p.perturbacaoCaminhao = 10; assert(validarParametrosSA(&p));
+    p.perturbacaoCaminhao = 11; assert(validarParametrosSA(&p));
+    p.maxPerturbacoes = 0; assert(!validarParametrosSA(&p));
+    assert(!validarParametrosSA(NULL));
+    p = padrao;
     p.alpha = 0; assert(!validarParametrosSA(&p));
     p.alpha = 1; assert(!validarParametrosSA(&p));
     p.alpha = NAN; assert(!validarParametrosSA(&p));

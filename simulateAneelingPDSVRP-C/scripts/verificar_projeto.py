@@ -34,13 +34,14 @@ def main_verificacao():
                   'lerInstancias.c', 'cv.c', 'drone_bb.c', 'SA.c']
         binaries = {}
         for name in ('verificar_bb', 'verificar_bb5', 'verificar_leitura',
-                     'verificar_sa', 'verificar_vizinhos'):
+                     'verificar_sa', 'verificar_vizinhos', 'verificar_regret', 'verificar_lns'):
             binary = directory/(name+suffix)
             executar([*common, f'scripts/{name}.c', '-o', str(binary), '-lm'])
             binaries[name] = str(binary)
         binary = directory/('pdsvrp_sa'+suffix)
         executar([*common, 'main.c', '-o', str(binary), '-lm'])
         print('Compilacao estrita: OK', flush=True)
+        print(executar([sys.executable, 'scripts/verificar_retomada.py', str(binary)]), flush=True)
         executar([sys.executable, '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_*.py'])
         executar([sys.executable, 'scripts/validate_instances.py'])
         for name in ('verificar_bb', 'verificar_bb5'):
@@ -50,6 +51,8 @@ def main_verificacao():
             tau = ROOT/f'instances/drone_times/tau_kj_{path.name}'
             args = [str(path), str(tau)]
             executar([binaries['verificar_leitura'], *args])
+            executar([binaries['verificar_regret'], *args])
+            executar([binaries['verificar_lns'], *args])
             configurations += int(executar([binaries['verificar_vizinhos'], *args]))
         print(f'Vizinhos: {configurations*500} em {configurations} configuracoes; OK', flush=True)
         for name, size in (('15-rc-c', 'small'), ('50-r-e', 'large'), ('200-r-e', 'large')):
@@ -88,6 +91,7 @@ def main_verificacao():
             raise RuntimeError('Lancador C nao apresenta somente a tabela.')
     registro = Registro()
     summary = dict(instancias=60, configuracoes=configurations, vizinhos_validados=configurations*500,
+                   lns_combinacoes=30, lns_reparos_oficiais=configurations*30,
                    testes_python=unittest.defaultTestLoader.discover(str(ROOT/'scripts'), pattern='test_*.py').countTestCases(),
                    certificados_salvos_validados=sum(e['best'] is not None for e in registro.data.values()),
                    certificados_integracao=new_certificates, compilacao='C11, Wall, Wextra, Wpedantic, Werror, O2',

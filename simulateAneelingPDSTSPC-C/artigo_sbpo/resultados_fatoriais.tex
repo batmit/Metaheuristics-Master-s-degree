@@ -1,0 +1,104 @@
+\section{Resultados e discussão}
+
+\subsection{Efeitos principais e interação}
+
+A Tabela~\ref{tab:celulas} reúne as quatro células. Com regret-2 ligado,
+o B\&B periódico reduziu o gap médio relativo à referência de 2025 de
+2,0567\% para 1,8931\%, diferença de 0,164 ponto percentual, e o makespan
+médio de 104,020 para 103,763 minutos. O tempo médio passou de 2,073 para
+2,238 segundos, aumento de aproximadamente 7,9\% nesta medição. Sem
+regret-2, ligar o B\&B elevou o gap médio de 2,2154\% para 2,2989\%.
+
+\begin{table}[ht]
+\centering
+\caption{Ablação fatorial: médias das 300 buscas por tratamento.}
+\label{tab:celulas}
+\begin{tabular}{ccrrr}
+\toprule
+Regret-2 & B\&B periódico & Gap (\%) & Makespan (min) & Tempo (s)\\
+\midrule
+Não & Não & 2,2154 & 104,267 & 2,023\\
+Não & Sim & 2,2989 & 104,330 & 2,252\\
+Sim & Não & 2,0567 & 104,020 & 2,073\\
+Sim & Sim & 1,8931 & 103,763 & 2,238\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A Tabela~\ref{tab:contrastes} apresenta as diferenças pareadas e os intervalos
+obtidos por reamostragem das instâncias. Valores negativos favorecem o
+componente ativado. O efeito do B\&B com regret-2 foi heterogêneo: venceu
+44 dos 300 pares, empatou 219 e perdeu 37. O intervalo de sensibilidade
+inclui zero. A interação, diferença entre os efeitos do B\&B com e sem
+regret-2, tem sinal favorável, mas também inclui zero. Não há base para
+afirmar ganho geral do B\&B periódico.
+
+\begin{table}[ht]
+\centering
+\caption{Contrastes pareados; intervalo percentil de 95\% por instância.}
+\label{tab:contrastes}
+\begin{tabular}{lrrr}
+\toprule
+Contraste & Gap (p.p.) & Intervalo (p.p.) & Vit./emp./derr.\\
+\midrule
+Regret-2, sem B\&B & $-0,159$ & $[-0,499;\;0,125]$ & 43/223/34\\
+Regret-2, com B\&B & $-0,406$ & $[-0,791;\;-0,081]$ & 53/213/34\\
+B\&B, sem regret-2 & $+0,083$ & $[-0,340;\;0,478]$ & 39/218/43\\
+B\&B, com regret-2 & $-0,164$ & $[-0,514;\;0,181]$ & 44/219/37\\
+Interação & $-0,247$ & $[-0,695;\;0,166]$ & --\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O B\&B executou 7.544 chamadas e explorou 41.507.488 nós no tratamento
+com regret-2, com 262 reduções diretas do melhor valor global. Essas
+reduções não equivalem a 262 vitórias finais, porque a alteração da elite
+também modifica a trajetória posterior do recozimento simulado. Sem
+regret-2, houve 7.580 chamadas e 273 reduções diretas, mas o resultado
+final médio foi ligeiramente pior. O mecanismo é operacionalmente ativo;
+seus ganhos internos não garantem benefício no resultado final.
+
+\subsection{Heterogeneidade e relação com o ensaio piloto}
+
+No tratamento com regret-2, o B\&B melhorou a média de makespan de 16
+instâncias, empatou em 27 e piorou em 17. O contraste médio de gap foi
+$-0,482$ ponto percentual nas 30 instâncias com mais de 30 clientes e
+$+0,155$ nas 30 menores. Os maiores ganhos médios ocorreram em
+\texttt{173-rc-c} ($-4,31$ p.p.), \texttt{50-r-e} ($-3,45$) e
+\texttt{200-r-e} ($-3,20$); as maiores pioras foram em
+\texttt{173-r-c} ($+4,00$), \texttt{103-rc-c} ($+3,67$) e
+\texttt{126-r-c} ($+2,11$).
+
+O ensaio anterior de 12 instâncias e duas sementes foi reproduzido
+exatamente dentro do novo lote: quatro vitórias, 18 empates e duas derrotas
+com B\&B e regret-2. Com cinco sementes, esse subconjunto apresenta ganho
+médio de 0,733 ponto percentual de gap; nas outras 48 instâncias, o ganho
+é de apenas 0,021 ponto percentual. Portanto, a avaliação das 60 instâncias
+é necessária para interpretar a magnitude do efeito observado no piloto.
+
+\subsection{Limitações}
+
+As cinco sementes reduzem a dependência de uma trajetória isolada, mas
+não transformam as buscas em problemas independentes. O intervalo por
+reamostragem descreve a variabilidade entre as 60 instâncias disponíveis;
+não é uma garantia para outras distribuições. Como todas as buscas pararam
+naturalmente antes dos 30 segundos, a comparação usa o mesmo teto, mas
+não o mesmo número de avaliações ou o mesmo tempo efetivo. Os movimentos
+em grupo permanecem ligados nas quatro células; sua política pode ser
+investigada separadamente. Uma comparação direta com a heurística de
+remoção e reconstrução de \citet{nguyen2023}, sob o mesmo orçamento e nas
+mesmas instâncias, permanece como etapa necessária para situar a novidade
+empírica desta combinação.
+
+\section{Conclusão}
+
+Foi avaliada uma heurística para o PDSTSP-C que combina recozimento
+simulado, reconstrução regret-2 e B\&B periódico aplicado às quantidades
+de drones em soluções da elite. A ablação de 60 instâncias e cinco sementes
+mostrou que a combinação dos dois componentes obteve a menor média de gap
+entre as quatro células. O B\&B com regret-2 produziu melhoras diretas
+durante a busca e pequena redução média final, mas o efeito foi heterogêneo
+entre instâncias e seu intervalo de sensibilidade incluiu zero. O B\&B
+restrito não certifica o ótimo global do PDSTSP-C. Os próximos testes devem
+examinar a política de ativação do refinamento e comparar o método com os
+algoritmos publicados sob condições equivalentes.

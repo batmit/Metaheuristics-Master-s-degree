@@ -1,5 +1,27 @@
 # Referencias da comparacao PDSVRP-C
 
+## Referencias operacionais atualizadas em 22/11/2026
+
+Depois da auditoria abaixo, as 17 reducoes foram aplicadas ao catalogo e ao
+calculo do gap. A coluna agora se chama Melhor referencia. O gerador
+`scripts/preparar_literatura.py` reconstroi os certificados ORLab e revalida sua
+transferencia com rotas vazias; preserva os valores publicados originais e
+separa `published`, `published_preprint` e `public_validated_certificate`.
+`comparison_sources.json` registra o UB original, a fonte, S de origem e URL
+selecionados para cada uma das 180 configuracoes. As 60 provas de otimo e os
+recordes locais nao foram alterados.
+
+## Nova auditoria em 22/11/2026
+
+A coluna atual **nao deve ser interpretada como recorde universal**. Foram
+confirmadas 15 referencias fortaleciveis com resultados publicados de frotas
+menores, e 17 ao incluir certificados publicos ORLab de 2025 reconstruidos e
+validados em Python e C. O pacote de 2025 foi separado de artigos publicados;
+nao foi identificada nesta consulta a publicacao correspondente ao CP-interval.
+O catalogo operacional nao foi alterado nesta verificacao.
+Detalhes: [auditoria atual](../docs/auditorias/referencias_atuais_20261122.md).
+Reproducao: `python scripts/auditar_referencias_atuais.py --verify-c`.
+
 ## Tempos de computacao (07/11/2026)
 
 `literature_times.json` registra tempos totais das pequenas extraidos das tabelas

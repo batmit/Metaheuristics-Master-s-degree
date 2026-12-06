@@ -1,10 +1,39 @@
 #include <assert.h>
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include "cv.h"
+
+static void testarLimiteBuffer(int n)
+{
+    Cliente *clientes = calloc((size_t)n, sizeof *clientes);
+    double **tempos = calloc((size_t)n, sizeof *tempos);
+    MissaoDrone *missoes = calloc((size_t)n - 1, sizeof *missoes);
+    double *duracoes = malloc((size_t)n * 2 * sizeof *duracoes);
+    assert(clientes && tempos && missoes && duracoes);
+    for (int i = 1; i < n; i++) {
+        clientes[i].elegivelDrone = true;
+        clientes[i].minDrones = 1;
+        duracoes[2 * i + 1] = 1.0;
+        tempos[i] = &duracoes[2 * i];
+        missoes[i - 1].cliente = i;
+        missoes[i - 1].qtdDrones = 1;
+    }
+    Instancia inst = {.n=n, .numDrones=1, .clientes=clientes, .tempoDrone=tempos};
+    Solucao s = {.missaoDrone=missoes, .numMissoesDrone=n - 1};
+    assert(escalonarMissoesDrone(&inst, &s));
+    assert(s.tempoDrones == n - 1);
+    assert(missoes[n - 2].tempoInicio == n - 2);
+    free(clientes);
+    free(tempos);
+    free(missoes);
+    free(duracoes);
+}
 
 int main(void)
 {
+    testarLimiteBuffer(256);
+    testarLimiteBuffer(257);
     Cliente clientes[4] = {0};
     clientes[1].elegivelDrone = true; clientes[1].minDrones = 2;
     clientes[2].elegivelDrone = true; clientes[2].minDrones = 1;

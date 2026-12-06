@@ -171,6 +171,11 @@ class Registro:
             entry = self.data.setdefault(key, dict(instance=row['instance'], trucks=int(row['trucks']), best=None))
             entry['literature_lb'] = float(row['lb'])
             entry['literature_ub'] = float(row['ub'])
+            entry['reference_source'] = row.get('source', '')
+            entry['reference_kind'] = row.get('reference_kind', 'published')
+            entry['reference_source_trucks'] = int(row.get('source_trucks') or row['trucks'])
+            entry['reference_original_ub'] = float(row.get('original_ub') or row['ub'])
+            entry['reference_url'] = row.get('source_url', '')
             entry['proven'] = bool(int(row['proven']))
             entry['literature_seconds'] = row.get('seconds', '')
             entry['literature_time_kind'] = row.get('time_kind', '')
@@ -232,12 +237,16 @@ class Registro:
 
 def cabecalho():
     """Imprime resultados e tempos de computacao em segundos."""
-    print(f"{'Instancia':<24} {'Melhor literatura':>16} {'Encontrado':>16} {'Gap (%)':>10} {'Execucao (s)':>14}", flush=True)
+    print(f"{'Instancia':<24} {'Melhor referencia':>16} {'Encontrado':>16} {'Gap (%)':>10} {'Execucao (s)':>14}", flush=True)
 
 
-def mostrar(entry, elapsed=None):
-    """Formata valor e gap; -- indica que nao existe certificado do algoritmo."""
+def mostrar(entry, elapsed=None, execucao=None):
+    """Execucao encerrada usa seu resultado; consultas usam o recorde historico."""
     best, ub = entry['best'], entry['literature_ub']
+    if execucao is not None:
+        best = {'makespan': execucao['makespan']} if execucao['makespan'] is not None else None
+        if elapsed is None:
+            elapsed = execucao['seconds']
     value = f"{best['makespan']:.6f}" if best else '--'
     gap = f"{100 * (best['makespan'] - ub) / ub:.3f}" if best and ub else '--'
     if not entry.get('literature_comparable', True):
@@ -250,6 +259,18 @@ def mostrar(entry, elapsed=None):
     print(f"{name:<24} {ub:>16.6f} {value:>16} {gap:>10} {duration:>14}", flush=True)
 
 
+def serializar_inicial(cert, name, trucks):
+    """Somente certificados oficiais completos entram no protocolo do worker."""
+    validar(cert, name, trucks)
+    n = len(dados_instancia(name)[2])
+    lines = [f"PDSVRP_INITIAL 1 {n} {trucks} {cert['makespan']:.17g} {len(cert['missions'])}"]
+    for route in cert['routes']:
+        lines.append(' '.join(map(str, [len(route), *route])))
+    for m in cert['missions']:
+        lines.append(f"{m['client']} {m['k']} {m['start']:.17g} {m['end']:.17g}")
+    return '\n'.join(lines)+'\n'
+
+
 def executar(row, args, registro, repetition):
     """Executa uma configuracao e valida checkpoints enquanto o worker esta ativo."""
     name, trucks = row['instance'], int(row['trucks'])
@@ -258,12 +279,21 @@ def executar(row, args, registro, repetition):
     command = [str(localizar_executavel()), f'instances/benchmark/{size}/{name}.txt',
                f'instances/drone_times/tau_kj_{name}.txt', str(trucks), str(seed)]
     env = dict(os.environ, PDSVRP_WORKER='1')
+    env.pop('PDSVRP_INITIAL_STDIN', None)
+    with registro.lock:
+        initial = deepcopy(registro.data[chave(name, trucks)]['best'])
+    payload = None
+    if initial is not None:
+        payload = serializar_inicial(initial, name, trucks)
+        env['PDSVRP_INITIAL_STDIN'] = '1'
     # Leitura continua: cada CHECKPOINT e validado e salvo durante o SA.
     cancel = getattr(args, 'cancel_event', threading.Event())
     if cancel.is_set(): return
     started = time.perf_counter()
+    melhor_atual = None
     with subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace') as process:
+                          stdin=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, encoding='utf-8', errors='replace') as process:
         finished = threading.Event()
         def vigiar_cancelamento():
             """Interrompe o worker quando outra tarefa falha ou o usuario cancela."""
@@ -284,12 +314,17 @@ def executar(row, args, registro, repetition):
         if timer: timer.start()
         failed = False
         try:
+            if payload is not None:
+                process.stdin.write(payload)
+            process.stdin.close()
             for line in process.stdout:
                 if line.startswith('CHECKPOINT '):
                     cert = json.loads(line[len('CHECKPOINT '):])
                     # Persiste melhorias durante a busca; a tabela so recebe
                     # uma linha quando a configuracao termina, no main.
                     registro.atualizar(name, trucks, cert, seed, imprimir=False)
+                    if melhor_atual is None or cert['makespan'] < melhor_atual:
+                        melhor_atual = cert['makespan']
                 elif line.strip():
                     diagnostics.append(line.rstrip())
             result = process.wait()
@@ -316,13 +351,17 @@ def executar(row, args, registro, repetition):
             with registro.lock:
                 entry = registro.data[chave(name, trucks)]
                 runs = entry.setdefault('runs', [])
-                runs.append(dict(seed=seed, repetition=repetition+1, seconds=elapsed, status=status))
+                run = dict(seed=seed, repetition=repetition+1, seconds=elapsed, status=status,
+                           initial_makespan=initial['makespan'] if initial else None,
+                           makespan=melhor_atual)
+                runs.append(run)
                 try:
                     if not failed:
                         registro.salvar()
                 except BaseException:
                     runs.pop()
                     raise
+    return run
 
 
 def main():
@@ -379,12 +418,12 @@ def main():
             futures = {pool.submit(executar, row, args, registro, repetition): row for row in pending}
             try:
                 for future in concurrent.futures.as_completed(futures):
-                    future.result()
+                    run = future.result()
                     # Unica linha da execucao, mesmo quando nao houve recorde.
                     # O mesmo lock usado pelos workers impede linhas intercaladas.
                     row = futures[future]
                     with registro.lock:
-                        mostrar(registro.data[chave(row['instance'], row['trucks'])])
+                        mostrar(registro.data[chave(row['instance'], row['trucks'])], execucao=run)
             except BaseException:
                 args.cancel_event.set()
                 for future in futures: future.cancel()

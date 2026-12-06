@@ -10,7 +10,7 @@ static void registrar(const RegistroNivelSA *r,void *ctx) {
     if(quantidade<4096) trilha[quantidade++]=*r;else excedeu=1;
 }
 int main(int argc,char **argv) {
-    if(argc!=5 && argc!=6) return 2;
+    if(argc<5 || argc>8) return 2;
     char path[512];Instancia in={0};Solucao s={0};
     snprintf(path,sizeof path,"instances/pdstsp-c/%s/%s.txt",argv[1],argv[2]);
     if(!lerInstancia(path,&in)) return 3;
@@ -21,8 +21,30 @@ int main(int argc,char **argv) {
     double inicial=s.makespan;ParametrosSA p=parametrosSARapido();EstatisticasSA e;
     p.estatisticas=&e;p.perturbacaoCaminhao=atoi(argv[4]);p.estagnacaoRecursoBB=0;
     p.limiteSegundos=30;p.observarNivel=registrar;
+    if(p.perturbacaoCaminhao==10) {
+        p.maxPerturbacoes=6;p.niveisPerturbacao=10;p.gatilhoFracaoT0=.30;
+        p.reaquecimentoFracaoT0=.45;
+        p.segundosTrocaRecursos=.50;
+    }
     if(argc==6 && atoi(argv[5])) {
         p.trocasSimultaneas=false;p.reconstrucaoParcial=false;p.maxRetomadas=0;
+    }
+    /* Setimo argumento: ablacao isolada do B&B final dos drones.
+     * O sexto conserva sua semantica historica nos experimentos anteriores. */
+    if(argc==7) {
+        if(atoi(argv[5])) {
+            p.trocasSimultaneas=false;p.reconstrucaoParcial=false;p.maxRetomadas=0;
+        }
+        p.refinoFinalBB=atoi(argv[6])!=0;
+        p.bbPeriodico=false; /* Preserva a ablacao historica do B&B final. */
+    }
+    /* Oitavo argumento: ablacao do B&B periodico da elite. */
+    if(argc==8) {
+        if(atoi(argv[5])) {
+            p.trocasSimultaneas=false;p.reconstrucaoParcial=false;p.maxRetomadas=0;
+        }
+        p.refinoFinalBB=atoi(argv[6])!=0;
+        p.bbPeriodico=atoi(argv[7])!=0;
     }
     srand((unsigned)strtoul(argv[3],NULL,10));
     double temperatura,inicio=relogioSA();
@@ -41,7 +63,14 @@ int main(int argc,char **argv) {
            "\"bb_final_segundos\":%.9g,\"macro_trocas\":%llu,\"macro_reconstrucoes\":%llu,"
            "\"rr_chamadas\":%llu,\"rr_avaliacoes\":%llu,\"rr_kicks\":%llu,"
            "\"rr_removidos_c\":%llu,\"rr_removidos_d\":%llu,\"rr_interrompidos\":%llu,"
-           "\"bloco_melhorias_drone\":%llu,\"bloco_melhorias_makespan\":%llu,\"rota\":[",
+           "\"bloco_melhorias_drone\":%llu,\"bloco_melhorias_makespan\":%llu,"
+           "\"escolhas_greedy\":%llu,\"escolhas_regret2\":%llu,"
+           "\"escolhas_bloco_alternado\":%llu,\"escolhas_regret2_alternado\":%llu,"
+           "\"recompensas_greedy\":%llu,\"recompensas_regret2\":%llu,"
+           "\"bb_elite_gatilhos\":%llu,\"bb_elite_chamadas\":%llu,"
+           "\"bb_elite_reutilizacoes\":%llu,\"bb_elite_nos\":%llu,"
+           "\"bb_elite_melhorias\":%llu,\"bb_elite_globais\":%llu,"
+           "\"bb_elite_segundos\":%.9g,\"rota\":[",
            s.makespan,s.tempoCaminhao,s.tempoDrones,tempo,e.avaliacoes,e.tentativasPerturbacao,
            e.perturbacoesCaminhao,e.reaquecimentosPerturbacao,e.segundosPerturbacao,
            temperatura,e.temperaturaFinal,e.terminouPorTempo?"true":"false",e.retomadas,
@@ -52,7 +81,12 @@ int main(int argc,char **argv) {
            e.chamadasBBFinalDrone,e.nosBBFinalDrone,e.melhoriasBBFinalDrone,e.segundosBBFinalDrone,
            e.trocas,e.reconstrucoes,e.chamadasReparoRegret,e.avaliacoesReparoRegret,e.kicksReconstrucao,
            e.removidosRegretCaminhao,e.removidosRegretDrones,e.reparosRegretInterrompidos,
-           e.melhoriasDiretasBlocoDrone,e.melhoriasMakespanBlocoDrone);
+           e.melhoriasDiretasBlocoDrone,e.melhoriasMakespanBlocoDrone,
+           e.escolhasReparoGreedy,e.escolhasReparoRegret2,
+           e.escolhasBlocoCriticoAlternado,e.escolhasRegret2Alternado,
+           e.recompensasReparoGreedy,e.recompensasReparoRegret2,
+           e.gatilhosBBElite,e.chamadasBBElite,e.reutilizacoesBBElite,e.nosBBElite,
+           e.melhoriasBBElite,e.melhoriasGlobaisBBElite,e.segundosBBElite);
     for(int i=0;i<s.numMissoesCaminhao;i++) printf("%s%d",i?",":"",s.missaoCaminhao[i].n);
     printf("],\"missoes\":[");
     for(int i=0;i<s.numMissoesDrone;i++) {

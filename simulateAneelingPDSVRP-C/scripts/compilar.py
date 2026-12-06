@@ -3,6 +3,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ('main.c', 'lerInstancias.c', 'cv.c', 'drone_bb.c', 'SA.c')
@@ -21,12 +23,24 @@ def main():
     if (os.name == 'nt') != windows:
         raise SystemExit(f'GCC {machine} nao corresponde ao ambiente atual. '
                          'Use GCC Linux no WSL ou MinGW GCC no Windows.')
-    command = [compiler, '-std=c11', '-Wall', '-Wextra', '-Wpedantic', '-Werror', '-O2',
-               *SOURCES, '-o', str(target), '-lm']
     print('Compilando todos os modulos C...', flush=True)
-    result = subprocess.run(command, cwd=ROOT)
-    if result.returncode:
-        raise SystemExit(result.returncode)
+    # O linker pode truncar/apagar seu destino antes de falhar (Windows/OneDrive).
+    # Compila separado e so substitui o executavel publico depois do sucesso.
+    with tempfile.TemporaryDirectory(prefix='.build-', dir=ROOT) as directory:
+        temporary = Path(directory)/target.name
+        command = [compiler, '-std=c11', '-Wall', '-Wextra', '-Wpedantic', '-Werror', '-O2',
+                   *SOURCES, '-o', os.path.relpath(temporary, ROOT), '-lm']
+        result = subprocess.run(command, cwd=ROOT)
+        if result.returncode:
+            raise SystemExit(result.returncode)
+        for attempt in range(8):
+            try:
+                temporary.replace(target)
+                break
+            except PermissionError:
+                if attempt == 7:
+                    raise
+                time.sleep(min(.05*2**attempt, .8))
     print(f'Compilado: {target}')
     print('Para testar: .\\pdsvrp_sa.exe --list' if os.name == 'nt'
           else 'Para testar: ./pdsvrp_sa --list')

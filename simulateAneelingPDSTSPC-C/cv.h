@@ -52,6 +52,11 @@ int perturbarBlocoDroneCV(const Instancia *, const Solucao *, Solucao *,
 int reconstruirParcialRegretCV(const Instancia *, const Solucao *, Solucao *,
                               double minimo, double maximo, bool regret,
                               double prazo, ResultadoRegretCV *);
+/* Variante experimental: remove no maximo cinco clientes e testa todos os
+ * slots de insercao dos drones; preserva o operador padrao existente. */
+int reconstruirParcialRegretExpandidoCV(const Instancia *, const Solucao *, Solucao *,
+                                        double minimo, double maximo,
+                                        double prazo, ResultadoRegretCV *);
 
 /* Requer solucao previamente alocada por alocarSolucao para esta instancia.
  * Constroi rota por vizinho mais proximo e melhora por 2-opt, sem missoes

@@ -18,6 +18,26 @@ static void preparar(Instancia *in,Solucao *a,Solucao *b,int inelegivel) {
     a->numMissoesDrone=1;a->missaoDrone[0]=(MissaoDrone){3,1,0,3};
     assert(escalonarMissoesDrone(in,a) && calcularMakespan(in,a));
 }
+static void testarSlotsExaustivos(void) {
+    Instancia in={.n=8,.numDrones=1,.truckSpeed=30};
+    in.clientes=calloc((size_t)in.n,sizeof(Cliente));assert(in.clientes);
+    for(int i=1;i<in.n;i++) {
+        in.clientes[i]=(Cliente){.x=(double)i,.elegivelDrone=true,.minDrones=1};
+    }
+    alocarInstancias(&in);construirMatrizCaminhao(&in);
+    for(int i=1;i<in.n;i++) in.tempoDrone[i][1]=1;
+    Solucao a={0},b={0};alocarSolucao(&in,&a);alocarSolucao(&in,&b);
+    a.numMissoesDrone=in.n-1;
+    for(int i=1;i<in.n;i++) a.missaoDrone[i-1]=(MissaoDrone){i,1,0,0};
+    assert(escalonarMissoesDrone(&in,&a) && calcularMakespan(&in,&a));
+    ResultadoRegretCV padrao,expandido;
+    srand(19);assert(reconstruirParcialRegretCV(&in,&a,&b,.01,.01,true,0,&padrao));
+    srand(19);assert(reconstruirParcialRegretExpandidoCV(&in,&a,&b,.01,.01,0,&expandido));
+    assert(padrao.removidos==1 && expandido.removidos==1);
+    assert(expandido.inseridos==1 && expandido.avaliacoes>padrao.avaliacoes);
+    assert(calcularMakespan(&in,&b));
+    liberarSolucao(&a);liberarSolucao(&b);liberarInstancia(&in);
+}
 int main(void) {
     for(int inelegivel=0;inelegivel<=1;inelegivel++) {
         Instancia in;Solucao a,b;preparar(&in,&a,&b,inelegivel);
@@ -46,7 +66,10 @@ int main(void) {
         assert(!reconstruirParcialRegretCV(&in,&a,&b,0,1,true,0,&r));
         liberarSolucao(&a);liberarSolucao(&b);liberarInstancia(&in);
     }
-    for(int modo=7;modo<=8;modo++) {
+    testarSlotsExaustivos();
+    const int modos[]={7,8,11};
+    for(size_t indice=0;indice<sizeof modos/sizeof modos[0];indice++) {
+        int modo=modos[indice];
         Instancia in;Solucao a,b;preparar(&in,&a,&b,0);double inicial=a.makespan;
         ParametrosSA p=parametrosSARapido();EstatisticasSA e;
         p.estatisticas=&e;p.perturbacaoCaminhao=modo;p.tempInicial=10;p.tempFinal=.001;

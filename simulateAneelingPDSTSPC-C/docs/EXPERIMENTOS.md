@@ -1,5 +1,18 @@
 # Experimentos e configurações
 
+[Auditoria das decisões históricas retiradas do perfil](AUDITORIA_DESCARTES_HISTORICOS.md):
+identifica a antiga ativação seletiva dos movimentos em grupo, o resfriamento
+por tempo e os reparos dirigidos/CP-SAT, com evidência e limites de cada caso.
+
+## Retorno do B&B periódico em 01/12/2026
+
+O perfil ativo combina o regret-2 já adotado com o refinamento da elite usado
+em outubro: gatilho após cinco níveis de temperatura sem melhora, seleção de
+uma elite com drones como gargalo, histórico dos cronogramas e até 10 mil nós
+por chamada. O B&B final está desligado no padrão. Isso restaura o mecanismo
+de B&B de outubro no código atual, não toda a versão antiga. O protocolo e os
+resultados da comparação pareada estão em [Análise do retorno](RETORNO_BB_OUTUBRO.md).
+
 ## Perfil adotado em 20/11/2026
 
 `parametrosSARapido()` habilita `perturbacaoCaminhao=8`: remoção parcial e
@@ -22,6 +35,9 @@ opcionais. Não houve fusão de todos os operadores em uma única execução.
 | Somente caminhão → drones | B&B imediato após transferência ajuda? | Pequeno ganho adicional; retirar macros antigos prejudicou o controle. | [Relatório unidirecional](experimento_unidirecional_20261119.md) |
 | Remoção/regret-2 | Priorizar arrependimento supera reinserção greedy? | Melhor gap agregado que base e controle greedy; adotado no padrão. | [Relatório regret-2](experimento_regret2_20261120.md) |
 | Bloco crítico dos drones | Alterar ordem e quantidades das missões ajuda? | Melhora a base e é barato; regret-2 ainda melhor no agregado. | [Relatório do bloco](experimento_bloco_drone_20261120.md) |
+| Ruin-and-recreate adaptativo | Mais ativações e escolha adaptativa entre greedy/regret-2 ajudam? | Pequeno ganho médio; resultados mistos e sem aumento de gaps zero. Mantido experimental. | [Relatório adaptativo](experimento_ruin_recreate_adaptativo_20261127.md) |
+| Inserção ampliada | Enumerar todos os slots dos drones em reparos de até cinco clientes reduz gaps? | Pequeno ganho médio, mais derrotas que vitórias e nenhum gap zero adicional. Mantido experimental. | [Relatório de inserção](experimento_insercao_expandida_20261127.md) |
+| Regret-2 + bloco alternado | Alternar regret-2 com reparo do bloco crítico reduz gaps? | Não na amostra: gap médio ligeiramente maior e bloco elegível em poucos gatilhos. Mantido experimental. | [Relatório da alternância](experimento_bloco_alternado_20261127.md) |
 
 As comparações e tempos só devem ser usados dentro do respectivo protocolo.
 O teste unidirecional tem controles com mecanismos antigos desativados; não
@@ -44,6 +60,9 @@ depender do perfil padrão. O nome `perturbacaoCaminhao` é histórico.
 | 7 | Remoção parcial com reinserção greedy adicional. |
 | **8** | **Remoção parcial com regret-2; padrão atual.** |
 | 9 | Remoção e reinserção de bloco crítico dos drones. |
+| 10 | Ruin-and-recreate com seleção adaptativa entre reparos greedy e regret-2. |
+| 11 | Regret-2 com reparo de até cinco clientes e enumeração de todos os slots dos drones. |
+| 12 | Alterna regret-2 e reparo do bloco crítico dos drones quando há gargalo nos drones. |
 
 Os modos são alternativas, não flags combináveis. O B&B após estagnação de
 recurso usa `estagnacaoRecursoBB` e permanece desativado no padrão. Os runners
