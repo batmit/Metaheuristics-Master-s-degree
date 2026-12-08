@@ -1,0 +1,216 @@
+{
+  "descricao_perfil": "STANDARD: avaliacao preliminar. Amostra representativa (20 instancias de teste + 8 de calibracao), 10 sementes por algoritmo estocastico, calibracao intermediaria (5 etapas) e comparacao dos principais componentes.",
+  "instancias": {
+    "calibracao": [
+      "16-r-e",
+      "20-rc-c",
+      "26-r-c",
+      "29-rc-e",
+      "53-r-e",
+      "88-c-e",
+      "108-rc-e",
+      "173-r-c"
+    ],
+    "principal": [
+      "15-r-e",
+      "15-rc-c",
+      "18-r-e",
+      "19-c-c",
+      "21-r-e",
+      "24-c-e",
+      "24-rc-c",
+      "25-rc-e",
+      "27-c-c",
+      "30-c-c",
+      "50-r-e",
+      "67-c-c",
+      "82-rc-c",
+      "99-rc-c",
+      "105-rc-e",
+      "126-r-c",
+      "154-c-c",
+      "165-r-c",
+      "181-r-e",
+      "200-r-e"
+    ],
+    "branch_bound": "principal",
+    "convergencia": [
+      "15-r-e",
+      "30-c-c",
+      "67-c-c",
+      "126-r-c",
+      "200-r-e"
+    ],
+    "sensibilidade_base": [
+      "25-r-e",
+      "30-c-c",
+      "50-r-e",
+      "126-r-c"
+    ]
+  },
+  "experimentos": {
+    "validacao": {
+      "exato": {
+        "bases": [
+          "15-r-e",
+          "16-c-c",
+          "20-r-c",
+          "24-rc-c",
+          "27-rc-e"
+        ],
+        "tamanhos": [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "sementes": 3
+      }
+    },
+    "construtivos": {
+      "sementes": 10,
+      "repeticoes_tempo_deterministico": 3
+    },
+    "calibracao": {
+      "sementes": 5,
+      "etapas": [
+        {
+          "nome": "resfriamento_e_cadeia",
+          "tipo": "fatorial",
+          "parametros": {
+            "alpha": [
+              0.9,
+              0.95,
+              0.97,
+              0.99,
+              0.995
+            ],
+            "saMax": [
+              250,
+              500,
+              1000
+            ]
+          }
+        },
+        {
+          "nome": "aceitacao_inicial_e_temperatura_final",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "gamma": [
+              0.5,
+              0.65,
+              0.8,
+              0.9
+            ],
+            "tempFinal": [
+              0.1,
+              0.01,
+              0.001
+            ]
+          }
+        },
+        {
+          "nome": "parada_por_estagnacao",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "niveisParada": [
+              200,
+              400,
+              800
+            ]
+          }
+        },
+        {
+          "nome": "kick_regret2",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "fracoes": [
+              [
+                0.05,
+                0.15
+              ],
+              [
+                0.1,
+                0.25
+              ]
+            ],
+            "niveisPerturbacao": [
+              10,
+              20,
+              40
+            ],
+            "maxPerturbacoes": [
+              1,
+              2,
+              4
+            ]
+          }
+        },
+        {
+          "nome": "bb_elite",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "niveisSemMelhoraBB": [
+              3,
+              5,
+              10
+            ]
+          }
+        }
+      ]
+    },
+    "comparacao": {
+      "sementes": 10,
+      "tempo_igual": {
+        "sementes": 10
+      }
+    },
+    "branch_bound": {
+      "bb_segundos": 5
+    },
+    "ablacao": {
+      "sementes": 5,
+      "orcamento_igual": {
+        "sementes": 5
+      }
+    },
+    "vizinhancas": {
+      "sementes": 3
+    },
+    "convergencia": {
+      "sementes": 5
+    },
+    "sensibilidade": {
+      "sementes": 3,
+      "cenarios": {
+        "frota": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "clientes": [
+          25,
+          50,
+          100
+        ],
+        "elegiveis": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "colaboracao_kmax": [
+          1,
+          2
+        ],
+        "velocidade_caminhao": []
+      }
+    }
+  },
+  "estatistica": {
+    "bootstrap_reamostragens": 5000
+  }
+}

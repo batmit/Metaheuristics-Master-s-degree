@@ -1,0 +1,215 @@
+{
+  "descricao_perfil": "QUICK: deteccao de erros. Poucas instancias, ate 3 sementes, limites reduzidos; percorre todo o fluxo (todas as categorias) e produz o JSON final.",
+  "instancias": {
+    "calibracao": [
+      "18-c-c",
+      "53-r-e"
+    ],
+    "principal": [
+      "15-r-e",
+      "24-rc-c",
+      "67-c-c"
+    ],
+    "branch_bound": [
+      "15-r-e",
+      "24-rc-c",
+      "67-c-c"
+    ],
+    "convergencia": [
+      "24-rc-c",
+      "67-c-c"
+    ],
+    "sensibilidade_base": [
+      "25-r-e",
+      "50-r-e"
+    ]
+  },
+  "experimentos": {
+    "validacao": {
+      "instancias_testes_unitarios": [
+        "20-r-c"
+      ],
+      "regressao_rapida": true,
+      "exato": {
+        "bases": [
+          "15-r-e",
+          "20-r-c"
+        ],
+        "tamanhos": [
+          5,
+          7
+        ],
+        "sementes": 2,
+        "timeout_s": 300
+      }
+    },
+    "construtivos": {
+      "sementes": 3,
+      "repeticoes_tempo_deterministico": 2
+    },
+    "calibracao": {
+      "sementes": 2,
+      "limite_segundos": 5,
+      "etapas": [
+        {
+          "nome": "resfriamento_e_cadeia",
+          "tipo": "fatorial",
+          "parametros": {
+            "alpha": [
+              0.95,
+              0.99
+            ],
+            "saMax": [
+              500
+            ]
+          }
+        },
+        {
+          "nome": "kick_regret2",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "niveisPerturbacao": [
+              10,
+              20
+            ]
+          }
+        }
+      ]
+    },
+    "comparacao": {
+      "sementes": 3,
+      "criterio_original": {
+        "limite_segundos": 10
+      },
+      "tempo_igual": {
+        "sementes": 2,
+        "orcamento": {
+          "segundos_por_cliente": 0.02,
+          "minimo_s": 1.0,
+          "maximo_s": 2.0
+        }
+      }
+    },
+    "branch_bound": {
+      "bb_segundos": 1,
+      "nos": [
+        1000,
+        0
+      ],
+      "amostras_ordem": 3,
+      "tsp_total_max": 20,
+      "sa_limite_segundos": 10
+    },
+    "ablacao": {
+      "sementes": 2,
+      "variantes": {
+        "__substituir__": true,
+        "completo": {
+          "tipo": "referencia",
+          "contadores_ativacao": [],
+          "ativacao_medida_em": null
+        },
+        "sem_regret2": {
+          "param": {
+            "perturbacaoCaminhao": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "tentativasPerturbacao"
+          ],
+          "ativacao_medida_em": "completo"
+        },
+        "sem_bb_elite": {
+          "param": {
+            "bbPeriodico": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "chamadasBBElite"
+          ],
+          "ativacao_medida_em": "completo"
+        },
+        "inicial_regret2": {
+          "inicial": "regret2",
+          "tipo": "substituicao",
+          "contadores_ativacao": [],
+          "ativacao_medida_em": null
+        },
+        "sem_hibridizacao": {
+          "param": {
+            "perturbacaoCaminhao": 0,
+            "bbPeriodico": 0,
+            "refinoFinalBB": 0,
+            "trocasSimultaneas": 0,
+            "reconstrucaoParcial": 0,
+            "estagnacaoRecursoBB": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "tentativasPerturbacao",
+            "chamadasBBElite",
+            "trocas",
+            "reconstrucoes"
+          ],
+          "ativacao_medida_em": "completo"
+        }
+      },
+      "orcamento_igual": {
+        "sementes": 2,
+        "variantes": [
+          "completo",
+          "sem_regret2"
+        ]
+      }
+    },
+    "vizinhancas": {
+      "sementes": 2,
+      "estruturas": [
+        "PARA_DRONES",
+        "DOIS_OPT_CAMINHAO"
+      ]
+    },
+    "convergencia": {
+      "sementes": 3,
+      "algoritmos": [
+        "SA_PURO",
+        "SA_HIBRIDO"
+      ]
+    },
+    "sensibilidade": {
+      "sementes": 2,
+      "algoritmos": [
+        "SA_HIBRIDO",
+        "REGRET2"
+      ],
+      "cenarios": {
+        "frota": [
+          1,
+          3,
+          5
+        ],
+        "clientes": [
+          25
+        ],
+        "elegiveis": [
+          0.5
+        ],
+        "colaboracao_kmax": [
+          1
+        ],
+        "velocidade_caminhao": [
+          1.25
+        ],
+        "frota_fracoes": [
+          0.25,
+          0.5,
+          0.75,
+          1.0
+        ]
+      }
+    }
+  },
+  "estatistica": {
+    "bootstrap_reamostragens": 2000
+  }
+}

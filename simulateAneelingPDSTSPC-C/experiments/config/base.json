@@ -1,0 +1,663 @@
+{
+  "descricao": "Configuracao base da infraestrutura experimental do PDSTSP-C. Os perfis (perfil_quick/standard/full.json) sobrescrevem apenas o que muda. Todos os valores podem ser editados sem recompilar.",
+  "sementes": {
+    "metodo": "SplitMix64 a partir da semente mestra; valor = z mod 2147483647 + 1. A mesma lista e usada por todos os metodos comparaveis (sementes comuns).",
+    "mestra_avaliacao": 20261207,
+    "avaliacao": [
+      978388179,
+      2083235245,
+      1088120865,
+      1797743182,
+      111472757,
+      1695348914,
+      2076188057,
+      1700737029,
+      1892225839,
+      28584015,
+      1695692854,
+      643601974,
+      400529868,
+      1575517345,
+      770831470,
+      157494789,
+      1227064465,
+      1118148390,
+      1327022699,
+      203554167,
+      1726010025,
+      1429203058,
+      1415147017,
+      577743277,
+      1844740208,
+      1668469734,
+      2031780719,
+      434459829,
+      61322462,
+      556793595
+    ],
+    "mestra_calibracao": 20261208,
+    "calibracao": [
+      507884062,
+      1134579485,
+      495585914,
+      1612529187,
+      1928439987,
+      333954264,
+      927848896,
+      846699125,
+      1674816061,
+      289241057
+    ],
+    "reinicios": "semente_do_reinicio_r = (semente * 1000003 + r) mod 2^31 (r >= 1); o reinicio 0 usa a propria semente"
+  },
+  "instancias": {
+    "calibracao": [
+      "16-r-e",
+      "18-c-c",
+      "20-rc-c",
+      "23-c-e",
+      "26-r-c",
+      "29-rc-e",
+      "53-r-e",
+      "76-c-c",
+      "88-c-e",
+      "108-rc-e",
+      "144-rc-c",
+      "173-r-c"
+    ],
+    "principal": "todas",
+    "branch_bound": "todas",
+    "ablacao": "principal",
+    "vizinhancas": "principal",
+    "convergencia": [
+      "15-r-e",
+      "24-rc-c",
+      "30-c-c",
+      "67-c-c",
+      "99-rc-c",
+      "126-r-c",
+      "165-r-c",
+      "200-r-e"
+    ],
+    "sensibilidade_base": [
+      "16-c-c",
+      "25-r-e",
+      "27-rc-c",
+      "30-c-c",
+      "50-r-e",
+      "82-c-e",
+      "126-r-c",
+      "200-r-e"
+    ]
+  },
+  "execucao": {
+    "paralelo": 1,
+    "fator_timeout": 2.0,
+    "margem_timeout_s": 60,
+    "repetir_falhas_ao_retomar": false
+  },
+  "algoritmos": {
+    "NN2OPT": {
+      "tipo": "construtivo",
+      "metodo": "nn2opt",
+      "deterministico": true,
+      "descricao": "Construtivo original (construirSolucaoInicial): todos os clientes no caminhao, rota por vizinho mais proximo seguida de 2-opt ate otimo local; sem drones."
+    },
+    "GULOSO": {
+      "tipo": "construtivo",
+      "metodo": "guloso",
+      "deterministico": false,
+      "descricao": "Insercao mais barata em ordem aleatoria entre recursos: operador original reconstruirParcialRegretCV(regret=false) aplicado com remocao integral (fracao 1,0) sobre a rota NN2OPT; para cada cliente compara a melhor insercao no caminhao com a melhor missao (3 posicoes de fila x todos os k viaveis) pelo makespan; 2-opt final limitado."
+    },
+    "REGRET2": {
+      "tipo": "construtivo",
+      "metodo": "regret2",
+      "deterministico": false,
+      "descricao": "Insercao regret-2 entre recursos: operador original reconstruirParcialRegretCV(regret=true) com remocao integral; insere primeiro o cliente com uma unica classe viavel e depois o de maior diferenca entre a melhor opcao no caminhao e nos drones; 2-opt final limitado."
+    },
+    "SA_PURO": {
+      "tipo": "sa",
+      "inicial": "nn2opt",
+      "param": {
+        "perturbacaoCaminhao": 0,
+        "bbPeriodico": 0,
+        "refinoFinalBB": 0,
+        "trocasSimultaneas": 0,
+        "reconstrucaoParcial": 0,
+        "estagnacaoRecursoBB": 0
+      },
+      "descricao": "SA sem hibridizacao: apenas os 7 operadores locais (com movimentos de grupo e pesos adaptativos), calibracao de T0, elite diversa e retomadas; sem macros LNS, sem regret-2 e sem B&B."
+    },
+    "SA_HIBRIDO": {
+      "tipo": "sa",
+      "inicial": "nn2opt",
+      "param": {},
+      "descricao": "Perfil padrao do repositorio (parametrosSARapido): SA + macros de troca/reconstrucao parcial + remocao parcial com reparo regret-2 apos estagnacao + B&B periodico das quantidades de drones na elite."
+    }
+  },
+  "experimentos": {
+    "validacao": {
+      "habilitado": true,
+      "instancias_testes_unitarios": [
+        "20-r-c",
+        "24-rc-c",
+        "67-c-c"
+      ],
+      "regressao_original": true,
+      "regressao_rapida": false,
+      "exato": {
+        "bases": [
+          "15-r-e",
+          "16-c-c",
+          "18-rc-c",
+          "20-r-c",
+          "23-c-e",
+          "24-rc-c",
+          "25-r-e",
+          "27-rc-e",
+          "29-rc-e",
+          "30-c-c"
+        ],
+        "tamanhos": [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12
+        ],
+        "sementes": 5,
+        "max_nos": 1000000000,
+        "timeout_s": 1800
+      }
+    },
+    "instancias": {
+      "habilitado": true,
+      "timeout_s": 120
+    },
+    "construtivos": {
+      "habilitado": true,
+      "metodos": [
+        "NN2OPT",
+        "GULOSO",
+        "REGRET2"
+      ],
+      "sementes": 30,
+      "repeticoes_tempo_deterministico": 5,
+      "prazo_s": 300
+    },
+    "calibracao": {
+      "habilitado": true,
+      "sementes": 10,
+      "limite_segundos": 30,
+      "algoritmo_base": "SA_HIBRIDO",
+      "etapas": [
+        {
+          "nome": "resfriamento_e_cadeia",
+          "tipo": "fatorial",
+          "parametros": {
+            "alpha": [
+              0.9,
+              0.95,
+              0.97,
+              0.99,
+              0.995
+            ],
+            "saMax": [
+              250,
+              500,
+              1000
+            ]
+          }
+        },
+        {
+          "nome": "aceitacao_inicial_e_temperatura_final",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "gamma": [
+              0.5,
+              0.65,
+              0.8,
+              0.9
+            ],
+            "tempFinal": [
+              0.1,
+              0.01,
+              0.001
+            ]
+          }
+        },
+        {
+          "nome": "parada_por_estagnacao",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "niveisParada": [
+              200,
+              400,
+              800
+            ],
+            "minimoAvaliacoes": [
+              100000,
+              200000,
+              400000
+            ]
+          }
+        },
+        {
+          "nome": "kick_regret2",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "fracoes": [
+              [
+                0.05,
+                0.15
+              ],
+              [
+                0.1,
+                0.25
+              ],
+              [
+                0.15,
+                0.35
+              ]
+            ],
+            "niveisPerturbacao": [
+              10,
+              20,
+              40
+            ],
+            "maxPerturbacoes": [
+              1,
+              2,
+              4
+            ],
+            "gatilhoFracaoT0": [
+              0.1,
+              0.15,
+              0.25
+            ]
+          }
+        },
+        {
+          "nome": "bb_elite",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "niveisSemMelhoraBB": [
+              3,
+              5,
+              10
+            ],
+            "maxNosBB": [
+              1000,
+              10000,
+              100000
+            ]
+          }
+        },
+        {
+          "nome": "pesos_adaptativos",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "taxaAdaptacao": [
+              0.1,
+              0.2,
+              0.4
+            ],
+            "pesoMinimo": [
+              0.05,
+              0.1,
+              0.2
+            ]
+          }
+        },
+        {
+          "nome": "retomadas",
+          "tipo": "um_fator_por_vez",
+          "parametros": {
+            "niveisSemMelhoraRetomada": [
+              10,
+              20,
+              40
+            ],
+            "maxRetomadas": [
+              0,
+              2,
+              4
+            ],
+            "reaquecimento": [
+              0.1,
+              0.15,
+              0.3
+            ]
+          }
+        }
+      ],
+      "selecao": {
+        "modo": "ranking",
+        "modos_disponiveis": {
+          "ranking": "Lexicografico entre as configuracoes elegiveis: (1) menor rank medio de Friedman sobre o RPD-BKS medio por instancia; (2) menor RPD medio; (3) maior robustez (menor metrica_robustez); (4) menor tempo medio como desempate. Diferencas dentro das tolerancias contam como empate e passam ao criterio seguinte; empate total mantem a incumbente. Testes estatisticos sao registrados, mas nao exigidos.",
+          "conservador_wilcoxon": "Criterio original: a incumbente so e substituida pela configuracao de menor rank medio se esta tiver RPD medio menor E Wilcoxon pareado (por instancia) significativo ao nivel alfa."
+        },
+        "criterios_ranking": [
+          "rank_medio",
+          "rpd_medio",
+          "robustez",
+          "tempo_medio"
+        ],
+        "metrica_robustez": "dp_medio_rpd_por_instancia",
+        "metricas_robustez_disponiveis": {
+          "dp_medio_rpd_por_instancia": "media, sobre as instancias, do desvio padrao amostral do RPD entre sementes",
+          "pior_rpd_medio": "media, sobre as instancias, do pior RPD entre sementes",
+          "iqr_medio_rpd": "media, sobre as instancias, do intervalo interquartil do RPD"
+        },
+        "tolerancias": {
+          "rank_medio": 0.0,
+          "rpd_medio": 0.0,
+          "robustez": 0.0,
+          "tempo_medio": 0.0
+        },
+        "elegibilidade": "uma configuracao so concorre se tiver, em TODAS as instancias de calibracao, todas as sementes concluidas com status ok, viaveis pelos dois validadores independentes e com makespan informado igual ao recalculado; configuracoes inelegiveis sao registradas e nunca selecionadas"
+      }
+    },
+    "comparacao": {
+      "habilitado": true,
+      "sementes": 30,
+      "algoritmos_sa": [
+        "SA_PURO",
+        "SA_HIBRIDO",
+        "SA_HIBRIDO_CALIBRADO"
+      ],
+      "criterio_original": {
+        "habilitado": true,
+        "limite_segundos": 30
+      },
+      "tempo_igual": {
+        "habilitado": true,
+        "sementes": 30,
+        "algoritmos": [
+          "SA_PURO",
+          "SA_HIBRIDO",
+          "SA_HIBRIDO_CALIBRADO"
+        ],
+        "orcamento": {
+          "segundos_por_cliente": 0.05,
+          "minimo_s": 2.0,
+          "maximo_s": 10.0
+        },
+        "descricao": "Mesmo tempo de parede para todas as metaheuristicas: o SA e reiniciado (sementes derivadas) ate esgotar o orcamento; vale a melhor solucao."
+      }
+    },
+    "branch_bound": {
+      "habilitado": true,
+      "sementes": 1,
+      "bb_segundos": 10,
+      "nos": [
+        1000,
+        10000,
+        100000,
+        0
+      ],
+      "tsp_total_max": 30,
+      "exato_drones_max": 8,
+      "amostras_ordem": 10,
+      "held_karp_max": 14,
+      "sa_limite_segundos": 30
+    },
+    "ablacao": {
+      "habilitado": true,
+      "sementes": 10,
+      "usar_calibrado": true,
+      "variantes": {
+        "completo": {
+          "tipo": "referencia",
+          "contadores_ativacao": [],
+          "ativacao_medida_em": null
+        },
+        "sem_regret2": {
+          "param": {
+            "perturbacaoCaminhao": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "tentativasPerturbacao"
+          ],
+          "ativacao_medida_em": "completo"
+        },
+        "reparo_guloso_no_lugar_do_regret2": {
+          "param": {
+            "perturbacaoCaminhao": 7
+          },
+          "tipo": "substituicao",
+          "contadores_ativacao": [
+            "tentativasPerturbacao"
+          ],
+          "ativacao_medida_em": "completo"
+        },
+        "sem_bb_elite": {
+          "param": {
+            "bbPeriodico": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "chamadasBBElite"
+          ],
+          "ativacao_medida_em": "completo"
+        },
+        "sem_regret2_e_sem_bb": {
+          "param": {
+            "perturbacaoCaminhao": 0,
+            "bbPeriodico": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "tentativasPerturbacao",
+            "chamadasBBElite"
+          ],
+          "ativacao_medida_em": "completo"
+        },
+        "com_bb_final_drones": {
+          "param": {
+            "refinoFinalBB": 1
+          },
+          "tipo": "adicao",
+          "contadores_ativacao": [
+            "chamadasBBFinalDrone"
+          ],
+          "ativacao_medida_em": "variante"
+        },
+        "com_bb_caminhao_por_estagnacao": {
+          "param": {
+            "estagnacaoRecursoBB": 5
+          },
+          "tipo": "adicao",
+          "contadores_ativacao": [
+            "chamadasBBCaminhao",
+            "chamadasBBDrone"
+          ],
+          "ativacao_medida_em": "variante"
+        },
+        "sem_macros_lns": {
+          "param": {
+            "trocasSimultaneas": 0,
+            "reconstrucaoParcial": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "trocas",
+            "reconstrucoes"
+          ],
+          "ativacao_medida_em": "completo"
+        },
+        "sem_retomadas": {
+          "param": {
+            "maxRetomadas": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "retomadas"
+          ],
+          "ativacao_medida_em": "completo"
+        },
+        "sem_pesos_adaptativos": {
+          "param": {
+            "pesosAdaptativos": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "niveis"
+          ],
+          "ativacao_medida_em": "completo",
+          "nota_ativacao": "os pesos sao atualizados a cada nivel de temperatura; contador = niveis"
+        },
+        "sem_movimentos_grupo": {
+          "param": {
+            "movimentosGrupo": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [],
+          "ativacao_medida_em": "completo",
+          "nota_ativacao": "ativacao nao contada nas execucoes comuns; ver vizinhancas (PARA_*_GRUPO) nas execucoes instrumentadas"
+        },
+        "inicial_regret2": {
+          "inicial": "regret2",
+          "tipo": "substituicao",
+          "contadores_ativacao": [],
+          "ativacao_medida_em": null
+        },
+        "inicial_guloso": {
+          "inicial": "guloso",
+          "tipo": "substituicao",
+          "contadores_ativacao": [],
+          "ativacao_medida_em": null
+        },
+        "sem_hibridizacao": {
+          "param": {
+            "perturbacaoCaminhao": 0,
+            "bbPeriodico": 0,
+            "refinoFinalBB": 0,
+            "trocasSimultaneas": 0,
+            "reconstrucaoParcial": 0,
+            "estagnacaoRecursoBB": 0
+          },
+          "tipo": "remocao",
+          "contadores_ativacao": [
+            "tentativasPerturbacao",
+            "chamadasBBElite",
+            "trocas",
+            "reconstrucoes"
+          ],
+          "ativacao_medida_em": "completo"
+        }
+      },
+      "tipos": {
+        "referencia": "algoritmo completo (configuracao proposta)",
+        "remocao": "desativa um componente ativo na configuracao completa",
+        "adicao": "ativa um componente opcional que NAO esta ativo na configuracao completa",
+        "substituicao": "troca um componente por alternativa existente no codigo"
+      },
+      "orcamento_igual": {
+        "habilitado": true,
+        "sementes": 10,
+        "variantes": [
+          "completo",
+          "sem_regret2",
+          "sem_bb_elite",
+          "sem_macros_lns",
+          "sem_hibridizacao"
+        ],
+        "descricao": "Mesmas variantes sob o mesmo orcamento de tempo da comparacao principal (regime tempo_igual, com reinicios)."
+      }
+    },
+    "vizinhancas": {
+      "habilitado": true,
+      "sementes": 5,
+      "usar_calibrado": true,
+      "estruturas": [
+        "TROCAR_CAMINHAO",
+        "TROCAR_DRONES",
+        "PARA_DRONES",
+        "PARA_CAMINHAO",
+        "ALTERAR_QUANTIDADE_DRONES",
+        "REINSERIR_CAMINHAO",
+        "DOIS_OPT_CAMINHAO"
+      ]
+    },
+    "convergencia": {
+      "habilitado": true,
+      "sementes": 10,
+      "algoritmos": [
+        "SA_PURO",
+        "SA_HIBRIDO",
+        "SA_HIBRIDO_CALIBRADO"
+      ],
+      "conv_niveis": 5,
+      "conv_segundos": 0.1,
+      "max_pontos": 4000,
+      "pontos_grade": 60,
+      "trilhas_brutas_por_algoritmo": 2
+    },
+    "sensibilidade": {
+      "habilitado": true,
+      "sementes": 5,
+      "algoritmos": [
+        "SA_HIBRIDO",
+        "REGRET2"
+      ],
+      "semente_transformacao": 12345,
+      "cenarios": {
+        "frota": [
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "clientes": [
+          25,
+          50,
+          100,
+          150
+        ],
+        "elegiveis": [
+          0.25,
+          0.5,
+          0.75
+        ],
+        "colaboracao_kmax": [
+          1,
+          2,
+          3
+        ],
+        "velocidade_caminhao": [
+          0.75,
+          1.25
+        ],
+        "frota_fracoes": [
+          0.25,
+          0.5,
+          0.75,
+          1.0
+        ],
+        "frota_nota": "niveis = {1..5} U {max(1, arredondamento(f*m)) : f em frota_fracoes}, limitados a m e sem duplicatas; m (100 %) e a instancia original; nenhum k > m original e criado"
+      }
+    }
+  },
+  "estatistica": {
+    "alfa": 0.05,
+    "bootstrap_reamostragens": 10000,
+    "semente_bootstrap": 20261207,
+    "tolerancia_igualdade": 1e-06,
+    "pares_por_instancia": [
+      [
+        "SA_HIBRIDO",
+        "SA_PURO"
+      ],
+      [
+        "SA_HIBRIDO_CALIBRADO",
+        "SA_HIBRIDO"
+      ]
+    ]
+  }
+}
