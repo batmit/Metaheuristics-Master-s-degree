@@ -1,3 +1,6 @@
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L /* clock_gettime(CLOCK_MONOTONIC) */
+#endif
 #include "SA.h"
 #include <math.h>
 #include <stddef.h>
@@ -15,11 +18,43 @@ double relogioSA(void)
     LARGE_INTEGER valor,frequencia;
     QueryPerformanceCounter(&valor);QueryPerformanceFrequency(&frequencia);
     return (double)valor.QuadPart/(double)frequencia.QuadPart;
+#elif defined(CLOCK_MONOTONIC)
+    /* Relogio monotonico: imune a ajustes do relogio do sistema. */
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (double)t.tv_sec+1e-9*t.tv_nsec;
 #else
     struct timespec t;
     timespec_get(&t,TIME_UTC);
     return (double)t.tv_sec+1e-9*t.tv_nsec;
 #endif
+}
+
+/* Instrumentacao: registra nova melhor solucao global (nao usa rand()). */
+static void registrarMelhorSA(const ParametrosSA *p,EstatisticasSA *e,const Solucao *melhor,
+                              double inicio,double temperatura)
+{
+    if(melhor->makespan<e->melhorRegistrado-1e-9) {
+        e->melhorRegistrado=melhor->makespan;e->novosMelhoresGlobais++;
+        e->segundosAteMelhor=relogioSA()-inicio;
+        e->avaliacoesAteMelhor=e->avaliacoes;e->iteracoesAteMelhor=e->iteracoes;
+        if(p->observarMelhoria) {
+            RegistroMelhoriaSA r={melhor->makespan,melhor->tempoCaminhao,melhor->tempoDrones,
+                                  temperatura,e->segundosAteMelhor,e->avaliacoes,e->iteracoes};
+            p->observarMelhoria(&r,p->contextoMelhoria);
+        }
+    }
+}
+
+/* Instrumentacao: entrega um registro ao observador opcional. */
+static void notificarMovimentoSA(const ParametrosSA *p,int tipo,int transferidos,bool aceito,
+    bool melhorouAtual,bool novoMelhor,bool alterou,double delta,double candidata,
+    double melhor,double temperatura,double segundos,unsigned long long avaliacoes)
+{
+    if(!p->observarMovimento) return;
+    RegistroMovimentoSA r={tipo,transferidos,aceito,melhorouAtual,novoMelhor,alterou,delta,
+                           candidata,melhor,temperatura,segundos,avaliacoes};
+    p->observarMovimento(&r,p->contextoMovimento);
 }
 
 static void copiarSolucao(const Solucao *, Solucao *);
@@ -97,7 +132,8 @@ int validarParametrosSA(const ParametrosSA *parametros)
         isfinite(parametros->folgaElite) && parametros->folgaElite>=0 &&
         parametros->niveisSemMelhoraRetomada>0 && parametros->maxRetomadas>=0 &&
         isfinite(parametros->reaquecimento) && parametros->reaquecimento>0 && parametros->reaquecimento<=1 &&
-        isfinite(parametros->limiteSegundos) && parametros->limiteSegundos>=0;
+        isfinite(parametros->limiteSegundos) && parametros->limiteSegundos>=0 &&
+        parametros->mascaraMovimentosDesativados < (1u<<NUM_MOVIMENTOS)-1u;
 }
 
 /* Inicializa os pesos e contadores dos operadores. */
@@ -404,6 +440,8 @@ static int refinarElitePeriodicoSA(const Instancia *inst,Solucao melhores[NUM_ME
             refinada.numMissoesDrone,maxNos,refinada.tempoCaminhao,prazo,&resultado);
         estat->chamadasBBElite++;estat->nosBBElite+=resultado.nos;
         estat->segundosBBElite+=relogioSA()-inicio;
+        if(resultado.motivo>=0 && resultado.motivo<5) estat->motivosBBElite[resultado.motivo]++;
+        estat->podadosBBElite+=resultado.podados;
         if(!isfinite(tempo) || resultado.motivo==BB_ERRO ||
            !escalonarMissoesDrone(inst,&refinada) || !calcularMakespan(inst,&refinada)) goto fim;
         if(!guardarBBElite(h,indice,&refinada,maxNos,resultado)) goto fim;
@@ -509,6 +547,8 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
         goto finalizar;
     }
     atualizarEliteDiversaSA(inst,&atual,melhores,&quantidadeMelhores,parametros->folgaElite);
+    estat->melhorRegistrado=melhores[0].makespan;
+    const bool observar=parametros->observarMovimento!=NULL;
     
     double temperatura = parametros->tempInicial;
     PesosMovimentosSA pesos = inicializarPesosMovimentosSA();
@@ -534,14 +574,28 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
             if(parametros->limiteSegundos>0 && relogioSA()-inicioBusca>=parametros->limiteSegundos) {
                 estat->terminouPorTempo=true;break;
             }
+            if(parametros->maxAvaliacoes && estat->avaliacoes>=parametros->maxAvaliacoes) {
+                estat->terminouPorAvaliacoes=true;break;
+            }
             
             double antesCaminhao=atual.tempoCaminhao,antesDrone=atual.tempoDrones;
             //Aqui eu gero vizinho, escalono essa mudança e calculo o makespan
             TipoMovimento movimento;
+            const double *pesosUsados=parametros->pesosAdaptativos?pesos.pesos:NULL;
+            double pesosMascarados[NUM_MOVIMENTOS];
+            if(parametros->mascaraMovimentosDesativados) {
+                /* Operadores desativados recebem peso zero; os demais mantem o peso. */
+                for(int t=0;t<NUM_MOVIMENTOS;t++)
+                    pesosMascarados[t]=(parametros->mascaraMovimentosDesativados&(1u<<t))?0.0:
+                        (parametros->pesosAdaptativos?pesos.pesos[t]:1.0);
+                pesosUsados=pesosMascarados;
+            }
+            double inicioMovimento=observar?relogioSA():0.0;
             if (!gerarVizinhoAvaliadoConfigurado(inst,&atual,&candidata,
-                    parametros->pesosAdaptativos?pesos.pesos:NULL,&movimento,parametros->movimentosGrupo))
+                    pesosUsados,&movimento,parametros->movimentosGrupo))
                 goto finalizar;
-            estat->avaliacoes++;
+            double custoMovimento=observar?relogioSA()-inicioMovimento:0.0;
+            estat->avaliacoes++;estat->iteracoes++;
             double delta = candidata.makespan - atual.makespan;
             
             int aceitar = delta <= 0.0;
@@ -560,7 +614,19 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
                     pesos.pontos[movimento] += 1.0;
             }
             /* Guarda candidatas boas mesmo quando o SA rejeita a transicao. */
+            double melhorAntesMovimento=melhores[0].makespan;
             atualizarEliteDiversaSA(inst,&candidata,melhores,&quantidadeMelhores,parametros->folgaElite);
+            registrarMelhorSA(parametros,estat,&melhores[0],inicioBusca,temperatura);
+            estat->aceitos+=aceitar!=0;
+            estat->melhorasAtual+=aceitar && delta<0.0;
+            estat->pioresAceitos+=aceitar && delta>0.0;
+            if(observar) {
+                int transferidos=abs(candidata.numMissoesCaminhao-atual.numMissoesCaminhao);
+                notificarMovimentoSA(parametros,(int)movimento,transferidos,aceitar!=0,
+                    aceitar && delta<0.0,melhores[0].makespan<melhorAntesMovimento-1e-9,true,
+                    delta,candidata.makespan,melhores[0].makespan,temperatura,custoMovimento,
+                    estat->avaliacoes);
+            }
             if (aceitar) {
                 /* Troca apenas a propriedade dos buffers internos, sem copia rasa
                  * entre a solucao do chamador e as solucoes de trabalho. */
@@ -588,6 +654,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
                     }
                     ResultadoBB r={0};
                     double antes=recurso?atual.tempoDrones:atual.tempoCaminhao;
+                    double antesMakespanBB=atual.makespan,melhorAntesBB=melhores[0].makespan;
                     if(recurso) {
                         double t=escalonarMissoesDroneBBPrazo(inst,atual.missaoDrone,
                             atual.numMissoesDrone,parametros->maxNosBB,-1,prazo,&r);
@@ -603,9 +670,15 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
                         estat->segundosBBCaminhao+=relogioSA()-inicioBB;
                     }
                     atualizarEliteDiversaSA(inst,&atual,melhores,&quantidadeMelhores,parametros->folgaElite);
+                    registrarMelhorSA(parametros,estat,&melhores[0],inicioBusca,temperatura);
+                    if(observar) notificarMovimentoSA(parametros,MOVIMENTO_BB_RECURSO_SA,0,true,
+                        atual.makespan<antesMakespanBB-1e-9,melhores[0].makespan<melhorAntesBB-1e-9,
+                        atual.makespan!=antesMakespanBB,atual.makespan-antesMakespanBB,atual.makespan,
+                        melhores[0].makespan,temperatura,relogioSA()-inicioBB,estat->avaliacoes);
                 }
             }
         }
+        if(estat->terminouPorAvaliacoes) break;
 
         if(estat->terminouPorTempo || (parametros->limiteSegundos>0 && relogioSA()-inicioBusca>=parametros->limiteSegundos)) {
             estat->terminouPorTempo=true;break;
@@ -616,6 +689,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
             (parametros->trocasSimultaneas || parametros->reconstrucaoParcial)) {
             int troca = parametros->trocasSimultaneas &&
                         (!parametros->reconstrucaoParcial || rand() % 2 == 0);
+            double inicioMacro=observar?relogioSA():0.0;
             int ok = troca ? trocarRecursosCV(inst, &atual, &candidata) :
                 reconstruirParcialCV(inst, &atual, &candidata,
                                      parametros->fracaoMinima, parametros->fracaoMaxima);
@@ -626,7 +700,16 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
             double delta = candidata.makespan - atual.makespan;
             int aceitar = delta <= 0 || (double)rand() / ((double)RAND_MAX + 1) < exp(-delta / temperatura);
             estat->melhoriasMacro += aceitar && candidata.makespan < melhores[0].makespan;
+            double melhorAntesMacro=melhores[0].makespan;
             atualizarEliteDiversaSA(inst, &candidata, melhores, &quantidadeMelhores, parametros->folgaElite);
+            registrarMelhorSA(parametros,estat,&melhores[0],inicioBusca,temperatura);
+            if(observar) notificarMovimentoSA(parametros,troca?MOVIMENTO_MACRO_TROCA_SA:
+                MOVIMENTO_MACRO_RECONSTRUCAO_SA,abs(candidata.numMissoesCaminhao-atual.numMissoesCaminhao),
+                aceitar!=0,aceitar && delta<0,melhores[0].makespan<melhorAntesMacro-1e-9,
+                distanciaAtribuicaoSA(inst,&candidata,&atual)!=0 ||
+                fabs(candidata.makespan-atual.makespan)>1e-9,
+                delta,candidata.makespan,melhores[0].makespan,temperatura,relogioSA()-inicioMacro,
+                estat->avaliacoes);
             if (aceitar) {
                 estat->trocasAceitas += troca;
                 estat->reconstrucoesAceitas += !troca;
@@ -645,8 +728,16 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
             double antes=melhores[0].makespan;
             double prazo=parametros->limiteSegundos>0?inicioBusca+parametros->limiteSegundos:0;
             estat->gatilhosBBElite++;
+            double inicioElite=observar?relogioSA():0.0;
+            unsigned long long chamadasAntes=estat->chamadasBBElite;
             if(!refinarElitePeriodicoSA(inst,melhores,&quantidadeMelhores,parametros->maxNosBB,
                 prazo,parametros->folgaElite,&historicoBB,estat)) goto finalizar;
+            registrarMelhorSA(parametros,estat,&melhores[0],inicioBusca,temperatura);
+            if(observar) notificarMovimentoSA(parametros,MOVIMENTO_BB_ELITE_SA,0,
+                melhores[0].makespan<antes-1e-9,melhores[0].makespan<antes-1e-9,
+                melhores[0].makespan<antes-1e-9,estat->chamadasBBElite>chamadasAntes,
+                melhores[0].makespan-antes,melhores[0].makespan,melhores[0].makespan,temperatura,
+                relogioSA()-inicioElite,estat->avaliacoes);
             if(melhores[0].makespan<antes-1e-9) {
                 copiarSolucao(&melhores[0],&atual);
                 niveisSemMelhora=0;
@@ -765,6 +856,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
             }
             if(perturbou) {
                 atualizarEliteDiversaSA(inst,&atual,melhores,&quantidadeMelhores,parametros->folgaElite);
+                registrarMelhorSA(parametros,estat,&melhores[0],inicioBusca,temperatura);
                 if(melhores[0].makespan<melhorInicioNivel) {
                     niveisSemMelhora=0;estagnacaoRetomada=0;estagnacaoPerturbacao=0;
                 }
@@ -783,6 +875,11 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
                 }
             }
             estat->segundosPerturbacao+=relogioSA()-inicio;
+            if(observar) notificarMovimentoSA(parametros,MOVIMENTO_PERTURBACAO_SA,0,perturbou,
+                perturbou && atual.makespan<melhorAntesReparo-1e-9,
+                melhores[0].makespan<melhorAntesReparo-1e-9,perturbou,
+                perturbou?atual.makespan-melhorAntesReparo:NAN,perturbou?atual.makespan:NAN,
+                melhores[0].makespan,temperatura,relogioSA()-inicio,estat->avaliacoes);
         }
         if(estagnacaoRetomada>=parametros->niveisSemMelhoraRetomada &&
            estat->retomadas<(unsigned long long)parametros->maxRetomadas && !perturbou) {
@@ -808,6 +905,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
             goto finalizar;
         
         temperatura = parametros->limiteSegundos>0?fmax(parametros->tempFinal,proxima):proxima;
+        estat->niveis++;
         if(parametros->observarNivel) {
             RegistroNivelSA r={++nivelObservado,temperatura,melhores[0].makespan,
                               atual.makespan,estat->avaliacoes,estat->perturbacoesCaminhao};
@@ -818,6 +916,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
     if (parametros->refinoFinalBB &&
         (parametros->limiteSegundos <= 0 || relogioSA()-inicioBusca < parametros->limiteSegundos)) {
         if (!refinarMelhorSA(inst, &melhores[0], parametros->maxNosBB,estat)) goto finalizar;
+        registrarMelhorSA(parametros,estat,&melhores[0],inicioBusca,temperatura);
     }
     /* Uma verificacao completa ao final tambem elimina deriva numerica dos deltas. */
     if (!calcularMakespan(inst, &melhores[0])) goto finalizar;
@@ -827,6 +926,7 @@ int simulatedAnnealing(const Instancia *inst, Solucao *solucao, const Parametros
         parametros->observarNivel(&r,parametros->contextoObservador);
     }
     copiarSolucao(&melhores[0], solucao);
+    estat->makespanAtualFinal=atual.makespan;
     estat->temperaturaFinal=temperatura;
     estat->atribuicoesElite=quantidadeMelhores;
     sucesso = 1;

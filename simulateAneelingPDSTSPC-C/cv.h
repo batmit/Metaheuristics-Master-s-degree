@@ -99,6 +99,8 @@ int gerarVizinhoAvaliado(const Instancia *inst, const Solucao *atual, Solucao *v
 
 /* Sorteia apenas entre tipos disponiveis, proporcionalmente aos pesos positivos
  * e finitos. NULL preserva sorteio uniforme. Informa o tipo no sucesso.
+ * Peso exatamente zero desativa o tipo (uso experimental; antes era entrada
+ * invalida). Pesos negativos ou nao finitos continuam invalidos.
  * Pesos nao mudam o sorteio das posicoes/clientes dentro do movimento. */
 int gerarVizinhoAvaliadoPonderado(const Instancia *inst, const Solucao *atual,
                                 Solucao *vizinho, const double pesos[NUM_MOVIMENTOS],
@@ -146,6 +148,11 @@ typedef struct ResultadoBB {
     MotivoTerminoBB motivo;
     unsigned long long nos;
     double limiteInferior;
+    /* Instrumentacao experimental (somente leitura; nao altera a busca):
+     * nos podados por limite, atualizacoes do incumbente (inclusive os
+     * incumbentes iniciais dos drones) e segundos ate o ultimo incumbente. */
+    unsigned long long podados, atualizacoesIncumbente;
+    double segundosAteMelhor;
 } ResultadoBB;
 
 /* Meta >= 0 permite parar quando Cmax_drones <= tempo do caminhao.

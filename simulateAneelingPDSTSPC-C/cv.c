@@ -15,6 +15,9 @@ typedef struct BuscaCaminhaoBB {
     double *pi, *chave, ub, prazo, lbRaiz;
     unsigned long long nos, maxNos;
     MotivoTerminoBB parada;
+    /* Instrumentacao: nao participa das decisoes da busca. */
+    unsigned long long podados, atualizacoes;
+    double inicio, momentoMelhor;
 } BuscaCaminhaoBB;
 
 /* Relaxacao do caminho residual: MST(U) + conexoes distintas de v e 0.
@@ -80,9 +83,12 @@ static void explorarCaminhaoBB(BuscaCaminhaoBB *b,int nivel,int v,double g)
     double lb=boundCaminhaoBB(b,v,g);
     if(nivel==0) b->lbRaiz=lb;
     /* Comparacao na tolerancia declarada na API. */
-    if(lb>=b->ub-1e-10*fmax(1,b->ub)) return;
+    if(lb>=b->ub-1e-10*fmax(1,b->ub)) {b->podados++;return;}
     if(nivel==b->n) {
-        if(lb<b->ub) {b->ub=lb;memcpy(b->melhor,b->caminho,(size_t)b->n*sizeof(int));}
+        if(lb<b->ub) {
+            b->ub=lb;memcpy(b->melhor,b->caminho,(size_t)b->n*sizeof(int));
+            b->atualizacoes++;b->momentoMelhor=relogioSA();
+        }
         return;
     }
     int *ordem=b->opcoes+(size_t)nivel*b->n,q=0;
@@ -106,9 +112,10 @@ int otimizarCaminhaoBB(const Instancia *inst,Solucao *s,unsigned long long maxNo
     if(resultado) *resultado=(ResultadoBB){.motivo=BB_ERRO};
     if(!inst || !s || !calcularMakespan(inst,s)) return 0;
     int n=s->numMissoesCaminhao;
-    if(n<2) {if(resultado) *resultado=(ResultadoBB){BB_OTIMO,0,s->tempoCaminhao};return 1;}
+    if(n<2) {if(resultado) *resultado=(ResultadoBB){.motivo=BB_OTIMO,.nos=0,.limiteInferior=s->tempoCaminhao};return 1;}
     BuscaCaminhaoBB b={.inst=inst,.n=n,.ub=s->tempoCaminhao,.maxNos=maxNos,
                        .prazo=prazo,.parada=BB_OTIMO};
+    b.inicio=b.momentoMelhor=relogioSA();
     int *inteiros=calloc((size_t)n*(7+n),sizeof(int));
     double *reais=calloc((size_t)n*2,sizeof(double));
     bool *flags=calloc((size_t)n*2,sizeof(bool));
@@ -120,7 +127,8 @@ int otimizarCaminhaoBB(const Instancia *inst,Solucao *s,unsigned long long maxNo
     explorarCaminhaoBB(&b,0,0,0);
     for(int i=0;i<n;i++) s->missaoCaminhao[i].n=b.melhor[i];
     int ok=calcularMakespan(inst,s);
-    if(resultado) *resultado=(ResultadoBB){b.parada,b.nos,b.lbRaiz};
+    if(resultado) *resultado=(ResultadoBB){b.parada,b.nos,b.lbRaiz,b.podados,
+                                           b.atualizacoes,b.momentoMelhor-b.inicio};
     free(inteiros);free(reais);free(flags);return ok;
 }
 
@@ -466,9 +474,12 @@ static int gerarVizinhoInterno(const Instancia *inst, const Solucao *atual,
     //nd = numero de missoes drone
 
     int nc = atual->numMissoesCaminhao, nd = atual->numMissoesDrone;
+    /* Peso zero desativa o tipo (instrumentacao experimental); antes era
+     * entrada invalida, portanto chamadas existentes nao mudam. */
     if (pesos != NULL)
         for (int i = 0; i < NUM_MOVIMENTOS; i++)
-            if (!isfinite(pesos[i]) || pesos[i] <= 0.0) return 0;
+            if (!isfinite(pesos[i]) || pesos[i] < 0.0) return 0;
+#define TIPO_HABILITADO(t) (pesos == NULL || pesos[(t)] > 0.0)
     
     //verificação de falha
     if (nc < 0 || nc > inst->n - 1 || nd != inst->n - 1 - nc ||
@@ -510,13 +521,14 @@ static int gerarVizinhoInterno(const Instancia *inst, const Solucao *atual,
     //Defino a quantidade de movimentos que estão disponíveis, e efetivamente quais são eles
     //Uma maneira muito elegante, crio um vetor que recebe progressivamente quais tipos de movimentos
     //são possíveis de serem realizados e, paralelamente, um contar para quantos são
-    if (nc >= 2) movimentos[quantidade++] = TROCAR_CAMINHAO;
-    if (nc >= 3) movimentos[quantidade++] = REINSERIR_CAMINHAO;
-    if (nc >= 3) movimentos[quantidade++] = DOIS_OPT_CAMINHAO;
-    if (nd >= 2) movimentos[quantidade++] = TROCAR_DRONES;
-    if (elegiveis > 0) movimentos[quantidade++] = PARA_DRONES;
-    if (nd > 0) movimentos[quantidade++] = PARA_CAMINHAO;
-    if (alteraveis > 0) movimentos[quantidade++] = ALTERAR_QUANTIDADE_DRONES;
+    if (nc >= 2 && TIPO_HABILITADO(TROCAR_CAMINHAO)) movimentos[quantidade++] = TROCAR_CAMINHAO;
+    if (nc >= 3 && TIPO_HABILITADO(REINSERIR_CAMINHAO)) movimentos[quantidade++] = REINSERIR_CAMINHAO;
+    if (nc >= 3 && TIPO_HABILITADO(DOIS_OPT_CAMINHAO)) movimentos[quantidade++] = DOIS_OPT_CAMINHAO;
+    if (nd >= 2 && TIPO_HABILITADO(TROCAR_DRONES)) movimentos[quantidade++] = TROCAR_DRONES;
+    if (elegiveis > 0 && TIPO_HABILITADO(PARA_DRONES)) movimentos[quantidade++] = PARA_DRONES;
+    if (nd > 0 && TIPO_HABILITADO(PARA_CAMINHAO)) movimentos[quantidade++] = PARA_CAMINHAO;
+    if (alteraveis > 0 && TIPO_HABILITADO(ALTERAR_QUANTIDADE_DRONES)) movimentos[quantidade++] = ALTERAR_QUANTIDADE_DRONES;
+#undef TIPO_HABILITADO
     if (quantidade == 0)
         return 0;
 
@@ -845,6 +857,9 @@ typedef struct BuscaDroneBB {
     unsigned long long nos, maxNos;
     double prazo;
     bool tempoEsgotado;
+    /* Instrumentacao: nao participa das decisoes da busca. */
+    unsigned long long podados, atualizacoes;
+    double inicio, momentoMelhor;
 } BuscaDroneBB;
 
 /* Consulta a duracao de uma tarefa para a quantidade escolhida. */
@@ -894,14 +909,15 @@ static void explorarDroneBB(BuscaDroneBB *b, int nivel, double makespan, long do
     }
     if(b->maxNos && b->nos>=b->maxNos) {b->interrompida=true; return;}
     b->nos++;
-    if(makespan>=b->limiteSuperior) return;
+    if(makespan>=b->limiteSuperior) {b->podados++;return;}
     if(nivel==b->quantidade) {
         b->limiteSuperior=makespan;
         memcpy(b->melhor,b->parcial,(size_t)nivel*sizeof *b->melhor);
+        b->atualizacoes++;b->momentoMelhor=relogioSA();
         if(b->meta>=0.0 && makespan<=b->meta) b->metaAtingida=true;
         return;
     }
-    if(limiteCargaDroneBB(b,nivel,cargaFixada)>=(long double)b->limiteSuperior) return;
+    if(limiteCargaDroneBB(b,nivel,cargaFixada)>=(long double)b->limiteSuperior) {b->podados++;return;}
     /* Limite de cada missao restante, consultando o perfil em tempo linear. */
     for(int i=nivel;i<b->quantidade;i++) {
         double menor=INFINITY;
@@ -911,13 +927,13 @@ static void explorarDroneBB(BuscaDroneBB *b, int nivel, double makespan, long do
             double inicio=primeiroInicioPerfil(&b->perfis[nivel],b->frota,duracao,k);
             menor=fmin(menor,inicio+duracao);
         }
-        if(menor>=b->limiteSuperior) return;
+        if(menor>=b->limiteSuperior) {b->podados++;return;}
     }
     int total=prepararOpcoesBB(b,nivel);
     OpcaoDroneBB *opcoes=b->opcoes+(size_t)nivel*b->frota;
     for(int j=0;j<total;j++) {
         OpcaoDroneBB opcao=opcoes[j];
-        if(opcao.fim>=b->limiteSuperior) continue;
+        if(opcao.fim>=b->limiteSuperior) {b->podados++;continue;}
         b->parcial[nivel]=(MissaoDrone){b->tarefas[nivel].cliente,opcao.k,opcao.inicio,opcao.fim};
         PerfilDrone *filho=&b->perfis[nivel+1], *pai=&b->perfis[nivel];
         filho->quantidade=pai->quantidade;
@@ -956,6 +972,7 @@ static void construirIncumbenteBB(BuscaDroneBB *b, bool guloso)
     if(maximo<b->limiteSuperior) {
         b->limiteSuperior=maximo;
         memcpy(b->melhor,b->parcial,(size_t)b->quantidade*sizeof *b->melhor);
+        b->atualizacoes++;b->momentoMelhor=relogioSA();
     }
     perfil->quantidade=0;
 }
@@ -975,6 +992,7 @@ double escalonarMissoesDroneBBPrazo(const Instancia *inst, MissaoDrone *missoes,
     if(!missoes || !inst->clientes || !inst->tempoDrone || inst->numDrones==0) return INFINITY;
     BuscaDroneBB b={0}; b.inst=inst; b.quantidade=quantidade; b.frota=inst->numDrones;
     b.temposInteiros=true; b.maxNos=maxNos; b.meta=meta; b.prazo=prazo; b.limiteSuperior=INFINITY;
+    b.inicio=b.momentoMelhor=relogioSA();
     size_t n=(size_t)quantidade, capacidadePerfil=2*n+2;
     b.tarefas=malloc(n*sizeof *b.tarefas); b.parcial=malloc(n*sizeof *b.parcial);
     b.melhor=malloc(n*sizeof *b.melhor);
@@ -1015,6 +1033,8 @@ double escalonarMissoesDroneBBPrazo(const Instancia *inst, MissaoDrone *missoes,
         resultado->motivo=b.metaAtingida ? BB_META_ATINGIDA : b.tempoEsgotado ? BB_LIMITE_TEMPO : b.interrompida ? BB_LIMITE_NOS : BB_OTIMO;
         resultado->nos=b.nos;
         resultado->limiteInferior=(double)limiteCargaDroneBB(&b,0,0.0L);
+        resultado->podados=b.podados;resultado->atualizacoesIncumbente=b.atualizacoes;
+        resultado->segundosAteMelhor=b.momentoMelhor-b.inicio;
     }
 finalizar:
     free(b.tarefas); free(b.parcial); free(b.melhor); free(b.cargaSufixo);
@@ -1036,7 +1056,7 @@ double escalonarMissoesDroneBB(const Instancia *inst, MissaoDrone *missoes, int 
 
 /* Gera e avalia uma vizinha com pesos e operadores configurados. */
 int gerarVizinhoAvaliadoConfigurado(const Instancia *inst, const Solucao *atual,
-                                Solucao *vizinho, const double pesos[NUM_MOVIMENTOS],
+                                Solucao *vizinho, const double *pesos,
                                 TipoMovimento *tipo, bool grupos){
     if (inst == NULL || atual == NULL || vizinho == NULL ||
         !atual->avaliacaoValida || !atual->cronogramaValido ||
@@ -1064,7 +1084,7 @@ int gerarVizinhoAvaliadoConfigurado(const Instancia *inst, const Solucao *atual,
 
 /* Gera uma vizinha avaliada usando os pesos dos operadores locais. */
 int gerarVizinhoAvaliadoPonderado(const Instancia *inst, const Solucao *atual,
-                                Solucao *vizinho, const double *pesos, TipoMovimento *tipo){
+                                Solucao *vizinho, const double pesos[NUM_MOVIMENTOS], TipoMovimento *tipo){
     return gerarVizinhoAvaliadoConfigurado(inst,atual,vizinho,pesos,tipo,false);
 }
 /* Gera e avalia uma vizinha com selecao uniforme dos operadores. */

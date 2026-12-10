@@ -37,6 +37,19 @@ Um teste posterior em oito instâncias não observou ganho agregado ao alternar
 regret-2 com o reparo do bloco crítico; essa variante segue experimental
 ([resultados](docs/experimento_bloco_alternado_20261127.md)).
 
+## Infraestrutura experimental do artigo
+
+`experiments/` contém o executor automatizado, retomável e validado que gera
+todos os resultados do artigo SBPO em um único arquivo
+(`experiments/results/full/resultados_artigo_pdstspc.json`):
+
+```powershell
+python experiments/scripts/compilar.py
+python experiments/scripts/executar_experimentos.py --profile full --resume
+```
+
+Detalhes em [experiments/README.md](experiments/README.md).
+
 ## Apresentação
 
 - [Apresentação técnica do projeto](docs/PORTFOLIO.md).

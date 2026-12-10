@@ -8,6 +8,36 @@ typedef struct RegistroNivelSA {
     unsigned long long avaliacoes, perturbacoes;
 } RegistroNivelSA;
 
+/* Tipos adicionais informados ao observador de movimentos; os valores
+ * 0..NUM_MOVIMENTOS-1 sao os operadores locais de TipoMovimento. */
+enum {
+    MOVIMENTO_MACRO_TROCA_SA = NUM_MOVIMENTOS, /* trocarRecursosCV apos estagnacao */
+    MOVIMENTO_MACRO_RECONSTRUCAO_SA,          /* reconstruirParcialCV apos estagnacao */
+    MOVIMENTO_PERTURBACAO_SA,                 /* kick configurado (regret-2 etc.) */
+    MOVIMENTO_BB_ELITE_SA,                    /* B&B periodico da elite */
+    MOVIMENTO_BB_RECURSO_SA,                  /* B&B por estagnacao de um recurso */
+    NUM_TIPOS_OBSERVADOS_SA
+};
+
+/* Registro opcional de uma proposta, entregue ao observador de movimentos.
+ * Somente leitura; o observador nao deve chamar rand() nem alterar a busca. */
+typedef struct RegistroMovimentoSA {
+    int tipo;                  /* TipoMovimento ou MOVIMENTO_*_SA. */
+    int clientesTransferidos;  /* |variacao de clientes no caminhao|; >1 indica grupo. */
+    bool aceito, melhorouAtual, novoMelhorGlobal, alterou;
+    double delta;              /* makespan(candidata)-makespan(atual); NAN se n/a. */
+    double makespanCandidata, melhorGlobal, temperatura;
+    double segundos;           /* custo de gerar e avaliar a proposta. */
+    unsigned long long avaliacoes;
+} RegistroMovimentoSA;
+
+/* Registro opcional de nova melhor solucao global (evento raro, sem custo por
+ * movimento). Tempos em segundos desde o inicio da busca (apos calibracao). */
+typedef struct RegistroMelhoriaSA {
+    double makespan, tempoCaminhao, tempoDrones, temperatura, segundos;
+    unsigned long long avaliacoes, iteracoes;
+} RegistroMelhoriaSA;
+
 /* Contadores opcionais para testes e analises; nao aparecem no CSV. */
 typedef struct EstatisticasSA {
     unsigned long long avaliacoes, trocas, reconstrucoes, retomadas;
@@ -39,6 +69,14 @@ typedef struct EstatisticasSA {
     unsigned long long gatilhosBBElite, chamadasBBElite, reutilizacoesBBElite;
     unsigned long long nosBBElite, melhoriasBBElite, melhoriasGlobaisBBElite;
     double segundosBBElite;
+    /* Instrumentacao experimental (apenas contagem; nao altera a busca). */
+    unsigned long long iteracoes, aceitos, melhorasAtual, pioresAceitos;
+    unsigned long long novosMelhoresGlobais, niveis;
+    unsigned long long avaliacoesAteMelhor, iteracoesAteMelhor;
+    double segundosAteMelhor, melhorRegistrado, makespanAtualFinal;
+    bool terminouPorAvaliacoes;
+    unsigned long long motivosBBElite[5];  /* indice MotivoTerminoBB */
+    unsigned long long podadosBBElite;
 } EstatisticasSA;
 
 /* Um unico perfil, ajustavel aqui e em parametrosSARapido(). Tempos em segundos. */
@@ -73,6 +111,13 @@ typedef struct ParametrosSA {
     void (*observarNivel)(const RegistroNivelSA *, void *);
     void *contextoObservador;
     double segundosTrocaRecursos;  /* Orcamento por gatilho, compartilhado pelas tentativas. */
+    /* Extensoes experimentais; zero/NULL preserva exatamente o comportamento. */
+    void (*observarMovimento)(const RegistroMovimentoSA *, void *);
+    void *contextoMovimento;
+    unsigned mascaraMovimentosDesativados; /* bit t desativa TipoMovimento t. */
+    unsigned long long maxAvaliacoes;      /* Teto de avaliacoes; zero desativa. */
+    void (*observarMelhoria)(const RegistroMelhoriaSA *, void *);
+    void *contextoMelhoria;
 } ParametrosSA;
 
 typedef struct PesosMovimentosSA {
@@ -86,7 +131,8 @@ enum { NUM_MELHORES_SA = 4 };
 ParametrosSA parametrosSARapido(void);
 /* Retorna 1 para parametros finitos e dentro das faixas aceitas. */
 int validarParametrosSA(const ParametrosSA *parametros);
-/* Relogio de parede em segundos. */
+/* Relogio de parede monotonico em segundos (QPC no Windows; CLOCK_MONOTONIC
+ * em POSIX quando disponivel). */
 double relogioSA(void);
 /* Pesos comecam iguais; depois seguem a pontuacao media de cada operador. */
 PesosMovimentosSA inicializarPesosMovimentosSA(void);

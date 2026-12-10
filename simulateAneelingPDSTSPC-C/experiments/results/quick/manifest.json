@@ -1,0 +1,565 @@
+{
+ "criado_em": "2026-12-08T08:28:29-03:00",
+ "assinatura": {
+  "perfil": "quick",
+  "versao_infra": "1.1.0",
+  "hash_configuracao": "b61397a59e679d0e8db8823b9e57bdb4ac7d3f29870ab27db53780dfe5517c4d",
+  "hash_fontes": "ab91126dd7b5ef7f5ae0be46d819cb1e1b3c16af1837b78809fdd8d8c6d79329",
+  "fontes": {
+   "SA.c": "3a7851a630ca6f44c9f32e2fa6a3f3c6386cd1cdf52c283861d2f5e4f6ec8808",
+   "SA.h": "5bdebfb41fc3acd827dd7a77a4f976431546c0ed00913e6869c6d5a5554112ff",
+   "cv.c": "4f5f8ed9353a4727e365bf2f7f09ab7406862c70e85795fa54f147035203b970",
+   "cv.h": "22358113549709247fe0ee2e390b1b0527fe835781100855fc407ebcbc2f467f",
+   "main.h": "1891c21a1801d42b36ab8f185a9f177e3a8a00bbeb777997a4ffe090be62eecd",
+   "lerInstancias.c": "6b68d915cef09988b87233a2c77c7a54c1b9ebebebf310ede57127d506c27c90",
+   "lerInstancias.h": "e5c7374a5ab0126be0eb5381fc34a391abc5e156e687f95bb1e4a4e7b3d6e8c7",
+   "experiments/src/pdstspc_exp.c": "7971e3c39eb078b841f66b20ed8508c001d38908b8dd55422291e5a7b7c12e3e",
+   "experiments/src/exp_util.c": "4eb0c2a7054e982288fe35587c7f360f323781a9d54ab2bc54de465798df02d9",
+   "experiments/src/exp_validador.c": "2710c9b5539721d9b0a2d6f2a20b429acde3a5ba861ed489c0d6a9679c7a00a9",
+   "experiments/include/exp_util.h": "fc3255f22c31d06f051ea93fec9785872be221ab9b2f2f984326a747486d4444",
+   "experiments/include/exp_validador.h": "02cdebffff8a974933a081278d99b70ac7557d2e18807392362522d5326aa063"
+  },
+  "hash_scripts_execucao": "1320d2d492eba93a0dc3ca9ae8f72903a752a0ae54546421699e7d40198bbca6",
+  "scripts_execucao": {
+   "experiments/scripts/executar_experimentos.py": "0545ae5575ac6b179c6f2bd44b96b5588d657d23569f54239db2de0130140eed",
+   "experiments/scripts/comum.py": "a0932bcf28e046fca9b1b44c45097cbb1d0bc3ea86a575d1162095a8d7c0832b",
+   "experiments/scripts/instancias_derivadas.py": "2b2c1a2b35cf1c7e83b802cef24db81d3ea176b47aca22c164aa1b3a7bd11c22",
+   "experiments/scripts/validacao_py.py": "5c2229d556bbaf9f98ed0a596abc388711fbee3ad88d115176edae9e3fcdefcd",
+   "experiments/config/base.json": "456698ec52fb3c37a3eea1f46cbb93d7379308a801e989bbff5a1ea694bc2b33",
+   "experiments/config/perfil_quick.json": "8f7d0f3466fcf5f9e50e2b0476818eca2533c6980737a296a088ea3b0647792e",
+   "experiments/config/perfil_standard.json": "9a7f2ca79d013d980651aba9debd69f1a84f838a19e7b25e10bed8c2c0471e64",
+   "experiments/config/perfil_full.json": "e11ab4dbfe3a78e75af81b39ed480b3d18a33efb9888c52d3cb8f04dab957591",
+   "experiments/tests/teste_estatistica.py": "26c77d5c9155506bce93aced9a9ff2b44d2d912aa36f5717064077dae450dd0b",
+   "experiments/tests/teste_regressao_original.py": "36ca44710b78b3afb606349d0c94d054f81485e3865e73fc9c9b8b447cc799d4"
+  },
+  "hash_scripts_analise": "89d415ec6d73ac20ee0b3ec3f6e972286a04d688d0a8707c39c155bf07479a75",
+  "scripts_analise": {
+   "experiments/scripts/consolidar.py": "020171b1b0003076d536bcedd668d042881eefe1a0d9c4a13c7e6df43d7183ac",
+   "experiments/scripts/estatistica.py": "cecbc13a78bbc20eede24e14061a55b5504080c7d05eeae19cee8d9af9456f66",
+   "experiments/scripts/ambiente.py": "82b2dd71df5c0f2fd6d331306759377b8915132c2ae8ddee6430d6c3bffff377",
+   "experiments/scripts/estimar_custo.py": "7b753e3116a72f201749e4fd652747db84a0ed342f3a41f20c093f7556be86b6",
+   "experiments/scripts/compilar.py": "ed306ad43a7a4bb4659ee183ac369fd6a4393e9de8683bfc15e8612028bf1110"
+  },
+  "hash_instancias": "4b6377662c471b8a7e2d2ab14d1dfae1da4a8aa7ce4f3c146b5e82ffc3f546e0",
+  "sha256_motor": "00e40657cada53516e31615b1cc042bab306b1d3f5f5597ff9ced65e3abf6050",
+  "versao_execucao": "1.1.0:13bc8f13b70caf31"
+ },
+ "configuracao": {
+  "descricao": "Configuracao base da infraestrutura experimental do PDSTSP-C. Os perfis (perfil_quick/standard/full.json) sobrescrevem apenas o que muda. Todos os valores podem ser editados sem recompilar.",
+  "sementes": {
+   "metodo": "SplitMix64 a partir da semente mestra; valor = z mod 2147483647 + 1. A mesma lista e usada por todos os metodos comparaveis (sementes comuns).",
+   "mestra_avaliacao": 20261207,
+   "avaliacao": [
+    978388179,
+    2083235245,
+    1088120865,
+    1797743182,
+    111472757,
+    1695348914,
+    2076188057,
+    1700737029,
+    1892225839,
+    28584015,
+    1695692854,
+    643601974,
+    400529868,
+    1575517345,
+    770831470,
+    157494789,
+    1227064465,
+    1118148390,
+    1327022699,
+    203554167,
+    1726010025,
+    1429203058,
+    1415147017,
+    577743277,
+    1844740208,
+    1668469734,
+    2031780719,
+    434459829,
+    61322462,
+    556793595
+   ],
+   "mestra_calibracao": 20261208,
+   "calibracao": [
+    507884062,
+    1134579485,
+    495585914,
+    1612529187,
+    1928439987,
+    333954264,
+    927848896,
+    846699125,
+    1674816061,
+    289241057
+   ],
+   "reinicios": "semente_do_reinicio_r = (semente * 1000003 + r) mod 2^31 (r >= 1); o reinicio 0 usa a propria semente"
+  },
+  "instancias": {
+   "calibracao": [
+    "18-c-c",
+    "53-r-e"
+   ],
+   "principal": [
+    "15-r-e",
+    "24-rc-c",
+    "67-c-c"
+   ],
+   "branch_bound": [
+    "15-r-e",
+    "24-rc-c",
+    "67-c-c"
+   ],
+   "ablacao": "principal",
+   "vizinhancas": "principal",
+   "convergencia": [
+    "24-rc-c",
+    "67-c-c"
+   ],
+   "sensibilidade_base": [
+    "25-r-e",
+    "50-r-e"
+   ]
+  },
+  "execucao": {
+   "paralelo": 1,
+   "fator_timeout": 2.0,
+   "margem_timeout_s": 60,
+   "repetir_falhas_ao_retomar": false
+  },
+  "algoritmos": {
+   "NN2OPT": {
+    "tipo": "construtivo",
+    "metodo": "nn2opt",
+    "deterministico": true,
+    "descricao": "Construtivo original (construirSolucaoInicial): todos os clientes no caminhao, rota por vizinho mais proximo seguida de 2-opt ate otimo local; sem drones."
+   },
+   "GULOSO": {
+    "tipo": "construtivo",
+    "metodo": "guloso",
+    "deterministico": false,
+    "descricao": "Insercao mais barata em ordem aleatoria entre recursos: operador original reconstruirParcialRegretCV(regret=false) aplicado com remocao integral (fracao 1,0) sobre a rota NN2OPT; para cada cliente compara a melhor insercao no caminhao com a melhor missao (3 posicoes de fila x todos os k viaveis) pelo makespan; 2-opt final limitado."
+   },
+   "REGRET2": {
+    "tipo": "construtivo",
+    "metodo": "regret2",
+    "deterministico": false,
+    "descricao": "Insercao regret-2 entre recursos: operador original reconstruirParcialRegretCV(regret=true) com remocao integral; insere primeiro o cliente com uma unica classe viavel e depois o de maior diferenca entre a melhor opcao no caminhao e nos drones; 2-opt final limitado."
+   },
+   "SA_PURO": {
+    "tipo": "sa",
+    "inicial": "nn2opt",
+    "param": {
+     "perturbacaoCaminhao": 0,
+     "bbPeriodico": 0,
+     "refinoFinalBB": 0,
+     "trocasSimultaneas": 0,
+     "reconstrucaoParcial": 0,
+     "estagnacaoRecursoBB": 0
+    },
+    "descricao": "SA sem hibridizacao: apenas os 7 operadores locais (com movimentos de grupo e pesos adaptativos), calibracao de T0, elite diversa e retomadas; sem macros LNS, sem regret-2 e sem B&B."
+   },
+   "SA_HIBRIDO": {
+    "tipo": "sa",
+    "inicial": "nn2opt",
+    "param": {},
+    "descricao": "Perfil padrao do repositorio (parametrosSARapido): SA + macros de troca/reconstrucao parcial + remocao parcial com reparo regret-2 apos estagnacao + B&B periodico das quantidades de drones na elite."
+   }
+  },
+  "experimentos": {
+   "validacao": {
+    "habilitado": true,
+    "instancias_testes_unitarios": [
+     "20-r-c"
+    ],
+    "regressao_original": true,
+    "regressao_rapida": true,
+    "exato": {
+     "bases": [
+      "15-r-e",
+      "20-r-c"
+     ],
+     "tamanhos": [
+      5,
+      7
+     ],
+     "sementes": 2,
+     "max_nos": 1000000000,
+     "timeout_s": 300
+    }
+   },
+   "instancias": {
+    "habilitado": true,
+    "timeout_s": 120
+   },
+   "construtivos": {
+    "habilitado": true,
+    "metodos": [
+     "NN2OPT",
+     "GULOSO",
+     "REGRET2"
+    ],
+    "sementes": 3,
+    "repeticoes_tempo_deterministico": 2,
+    "prazo_s": 300
+   },
+   "calibracao": {
+    "habilitado": true,
+    "sementes": 2,
+    "limite_segundos": 5,
+    "algoritmo_base": "SA_HIBRIDO",
+    "etapas": [
+     {
+      "nome": "resfriamento_e_cadeia",
+      "tipo": "fatorial",
+      "parametros": {
+       "alpha": [
+        0.95,
+        0.99
+       ],
+       "saMax": [
+        500
+       ]
+      }
+     },
+     {
+      "nome": "kick_regret2",
+      "tipo": "um_fator_por_vez",
+      "parametros": {
+       "niveisPerturbacao": [
+        10,
+        20
+       ]
+      }
+     }
+    ],
+    "selecao": {
+     "modo": "ranking",
+     "modos_disponiveis": {
+      "ranking": "Lexicografico entre as configuracoes elegiveis: (1) menor rank medio de Friedman sobre o RPD-BKS medio por instancia; (2) menor RPD medio; (3) maior robustez (menor metrica_robustez); (4) menor tempo medio como desempate. Diferencas dentro das tolerancias contam como empate e passam ao criterio seguinte; empate total mantem a incumbente. Testes estatisticos sao registrados, mas nao exigidos.",
+      "conservador_wilcoxon": "Criterio original: a incumbente so e substituida pela configuracao de menor rank medio se esta tiver RPD medio menor E Wilcoxon pareado (por instancia) significativo ao nivel alfa."
+     },
+     "criterios_ranking": [
+      "rank_medio",
+      "rpd_medio",
+      "robustez",
+      "tempo_medio"
+     ],
+     "metrica_robustez": "dp_medio_rpd_por_instancia",
+     "metricas_robustez_disponiveis": {
+      "dp_medio_rpd_por_instancia": "media, sobre as instancias, do desvio padrao amostral do RPD entre sementes",
+      "pior_rpd_medio": "media, sobre as instancias, do pior RPD entre sementes",
+      "iqr_medio_rpd": "media, sobre as instancias, do intervalo interquartil do RPD"
+     },
+     "tolerancias": {
+      "rank_medio": 0.0,
+      "rpd_medio": 0.0,
+      "robustez": 0.0,
+      "tempo_medio": 0.0
+     },
+     "elegibilidade": "uma configuracao so concorre se tiver, em TODAS as instancias de calibracao, todas as sementes concluidas com status ok, viaveis pelos dois validadores independentes e com makespan informado igual ao recalculado; configuracoes inelegiveis sao registradas e nunca selecionadas"
+    }
+   },
+   "comparacao": {
+    "habilitado": true,
+    "sementes": 3,
+    "algoritmos_sa": [
+     "SA_PURO",
+     "SA_HIBRIDO",
+     "SA_HIBRIDO_CALIBRADO"
+    ],
+    "criterio_original": {
+     "habilitado": true,
+     "limite_segundos": 10
+    },
+    "tempo_igual": {
+     "habilitado": true,
+     "sementes": 2,
+     "algoritmos": [
+      "SA_PURO",
+      "SA_HIBRIDO",
+      "SA_HIBRIDO_CALIBRADO"
+     ],
+     "orcamento": {
+      "segundos_por_cliente": 0.02,
+      "minimo_s": 1.0,
+      "maximo_s": 2.0
+     },
+     "descricao": "Mesmo tempo de parede para todas as metaheuristicas: o SA e reiniciado (sementes derivadas) ate esgotar o orcamento; vale a melhor solucao."
+    }
+   },
+   "branch_bound": {
+    "habilitado": true,
+    "sementes": 1,
+    "bb_segundos": 1,
+    "nos": [
+     1000,
+     0
+    ],
+    "tsp_total_max": 20,
+    "exato_drones_max": 8,
+    "amostras_ordem": 3,
+    "held_karp_max": 14,
+    "sa_limite_segundos": 10
+   },
+   "ablacao": {
+    "habilitado": true,
+    "sementes": 2,
+    "usar_calibrado": true,
+    "variantes": {
+     "completo": {
+      "tipo": "referencia",
+      "contadores_ativacao": [],
+      "ativacao_medida_em": null
+     },
+     "sem_regret2": {
+      "param": {
+       "perturbacaoCaminhao": 0
+      },
+      "tipo": "remocao",
+      "contadores_ativacao": [
+       "tentativasPerturbacao"
+      ],
+      "ativacao_medida_em": "completo"
+     },
+     "sem_bb_elite": {
+      "param": {
+       "bbPeriodico": 0
+      },
+      "tipo": "remocao",
+      "contadores_ativacao": [
+       "chamadasBBElite"
+      ],
+      "ativacao_medida_em": "completo"
+     },
+     "inicial_regret2": {
+      "inicial": "regret2",
+      "tipo": "substituicao",
+      "contadores_ativacao": [],
+      "ativacao_medida_em": null
+     },
+     "sem_hibridizacao": {
+      "param": {
+       "perturbacaoCaminhao": 0,
+       "bbPeriodico": 0,
+       "refinoFinalBB": 0,
+       "trocasSimultaneas": 0,
+       "reconstrucaoParcial": 0,
+       "estagnacaoRecursoBB": 0
+      },
+      "tipo": "remocao",
+      "contadores_ativacao": [
+       "tentativasPerturbacao",
+       "chamadasBBElite",
+       "trocas",
+       "reconstrucoes"
+      ],
+      "ativacao_medida_em": "completo"
+     }
+    },
+    "tipos": {
+     "referencia": "algoritmo completo (configuracao proposta)",
+     "remocao": "desativa um componente ativo na configuracao completa",
+     "adicao": "ativa um componente opcional que NAO esta ativo na configuracao completa",
+     "substituicao": "troca um componente por alternativa existente no codigo"
+    },
+    "orcamento_igual": {
+     "habilitado": true,
+     "sementes": 2,
+     "variantes": [
+      "completo",
+      "sem_regret2"
+     ],
+     "descricao": "Mesmas variantes sob o mesmo orcamento de tempo da comparacao principal (regime tempo_igual, com reinicios)."
+    }
+   },
+   "vizinhancas": {
+    "habilitado": true,
+    "sementes": 2,
+    "usar_calibrado": true,
+    "estruturas": [
+     "PARA_DRONES",
+     "DOIS_OPT_CAMINHAO"
+    ]
+   },
+   "convergencia": {
+    "habilitado": true,
+    "sementes": 3,
+    "algoritmos": [
+     "SA_PURO",
+     "SA_HIBRIDO"
+    ],
+    "conv_niveis": 5,
+    "conv_segundos": 0.1,
+    "max_pontos": 4000,
+    "pontos_grade": 60,
+    "trilhas_brutas_por_algoritmo": 2
+   },
+   "sensibilidade": {
+    "habilitado": true,
+    "sementes": 2,
+    "algoritmos": [
+     "SA_HIBRIDO",
+     "REGRET2"
+    ],
+    "semente_transformacao": 12345,
+    "cenarios": {
+     "frota": [
+      1,
+      3,
+      5
+     ],
+     "clientes": [
+      25
+     ],
+     "elegiveis": [
+      0.5
+     ],
+     "colaboracao_kmax": [
+      1
+     ],
+     "velocidade_caminhao": [
+      1.25
+     ],
+     "frota_fracoes": [
+      0.25,
+      0.5,
+      0.75,
+      1.0
+     ],
+     "frota_nota": "niveis = {1..5} U {max(1, arredondamento(f*m)) : f em frota_fracoes}, limitados a m e sem duplicatas; m (100 %) e a instancia original; nenhum k > m original e criado"
+    }
+   }
+  },
+  "estatistica": {
+   "alfa": 0.05,
+   "bootstrap_reamostragens": 2000,
+   "semente_bootstrap": 20261207,
+   "tolerancia_igualdade": 1e-06,
+   "pares_por_instancia": [
+    [
+     "SA_HIBRIDO",
+     "SA_PURO"
+    ],
+    [
+     "SA_HIBRIDO_CALIBRADO",
+     "SA_HIBRIDO"
+    ]
+   ]
+  },
+  "descricao_perfil": "QUICK: deteccao de erros. Poucas instancias, ate 3 sementes, limites reduzidos; percorre todo o fluxo (todas as categorias) e produz o JSON final.",
+  "perfil": "quick"
+ },
+ "ambiente_inicial": {
+  "coletado_em": "2026-12-08T08:28:29-03:00",
+  "sistema_operacional": {
+   "sistema": "Windows",
+   "versao": "10.0.26300",
+   "release": "11",
+   "plataforma": "Windows-11-10.0.26300-SP0"
+  },
+  "arquitetura": "AMD64",
+  "processador": {
+   "modelo": "13th Gen Intel(R) Core(TM) i7-1355U",
+   "nucleos_logicos": 12,
+   "nucleos_fisicos": 10,
+   "fonte": "Win32_Processor"
+  },
+  "memoria_ram_gib": 15.69,
+  "compilacao": {
+   "compilado_em": "2026-12-08T08:28:07-03:00",
+   "compilador": "C:\\TDM-GCC-64\\bin\\gcc.EXE",
+   "versao_compilador": "gcc.EXE (tdm64-1) 10.3.0",
+   "flags": [
+    "-O2",
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-pedantic"
+   ],
+   "comando": "C:\\TDM-GCC-64\\bin\\gcc.EXE -O2 -std=c11 -Wall -Wextra -pedantic -I. -Iexperiments/include experiments/src/pdstspc_exp.c experiments/src/exp_util.c experiments/src/exp_validador.c SA.c cv.c lerInstancias.c -lm -o pdstspc_exp.exe",
+   "avisos_compilacao": [],
+   "fontes": {
+    "SA.c": "3a7851a630ca6f44c9f32e2fa6a3f3c6386cd1cdf52c283861d2f5e4f6ec8808",
+    "SA.h": "5bdebfb41fc3acd827dd7a77a4f976431546c0ed00913e6869c6d5a5554112ff",
+    "cv.c": "4f5f8ed9353a4727e365bf2f7f09ab7406862c70e85795fa54f147035203b970",
+    "cv.h": "22358113549709247fe0ee2e390b1b0527fe835781100855fc407ebcbc2f467f",
+    "main.h": "1891c21a1801d42b36ab8f185a9f177e3a8a00bbeb777997a4ffe090be62eecd",
+    "lerInstancias.c": "6b68d915cef09988b87233a2c77c7a54c1b9ebebebf310ede57127d506c27c90",
+    "lerInstancias.h": "e5c7374a5ab0126be0eb5381fc34a391abc5e156e687f95bb1e4a4e7b3d6e8c7",
+    "experiments/src/pdstspc_exp.c": "7971e3c39eb078b841f66b20ed8508c001d38908b8dd55422291e5a7b7c12e3e",
+    "experiments/src/exp_util.c": "4eb0c2a7054e982288fe35587c7f360f323781a9d54ab2bc54de465798df02d9",
+    "experiments/src/exp_validador.c": "2710c9b5539721d9b0a2d6f2a20b429acde3a5ba861ed489c0d6a9679c7a00a9",
+    "experiments/include/exp_util.h": "fc3255f22c31d06f051ea93fec9785872be221ab9b2f2f984326a747486d4444",
+    "experiments/include/exp_validador.h": "02cdebffff8a974933a081278d99b70ac7557d2e18807392362522d5326aa063"
+   },
+   "binario": "pdstspc_exp.exe",
+   "sha256_binario": "00e40657cada53516e31615b1cc042bab306b1d3f5f5597ff9ced65e3abf6050"
+  },
+  "python": {
+   "versao": "3.13.12",
+   "implementacao": "CPython",
+   "executavel": "C:\\Users\\danie\\AppData\\Local\\Programs\\Python\\Python313\\python.exe"
+  },
+  "bibliotecas": {
+   "c": "biblioteca padrao C (libm); sem dependencias externas",
+   "python": "somente biblioteca padrao; SciPy opcional apenas nos testes de conferencia"
+  },
+  "git": {
+   "disponivel": true,
+   "commit": "bad5e702031e7875f7fdca4a54a6e715bcf7ca54",
+   "ramo": "codex/portfolio",
+   "alteracoes_nao_commitadas": true,
+   "arquivos_alterados": [
+    "M simulateAneelingPDSTSPC-C/.gitignore",
+    " M simulateAneelingPDSTSPC-C/README.md",
+    " M simulateAneelingPDSTSPC-C/SA.c",
+    " M simulateAneelingPDSTSPC-C/SA.h",
+    " M simulateAneelingPDSTSPC-C/cv.c",
+    " M simulateAneelingPDSTSPC-C/cv.h",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/executar_experimentos",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/executar_experimentos.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_ablacao",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_ablacao.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_branch_bound",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_branch_bound.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_calibracao",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_calibracao.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_comparacao",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_comparacao.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_construtivos",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_construtivos.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_convergencia",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_convergencia.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_estatistica",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_estatistica.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_instancias",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_instancias.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_sensibilidade",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_sensibilidade.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_validacao",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_validacao.cmd",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_vizinhancas",
+    " M simulateAneelingPDSTSPC-C/experiments/bin/exp_vizinhancas.cmd",
+    "?? simulateAneelingPDSTSPC-C.zip",
+    "?? simulateAneelingPDSTSPC-C/experiments/bin/build_info.json"
+   ]
+  },
+  "threads_por_execucao": 1,
+  "execucoes_simultaneas": 1,
+  "relogios": {
+   "parede": "monotonico (QueryPerformanceCounter no Windows; CLOCK_MONOTONIC em POSIX)",
+   "cpu": "tempo de CPU do processo (GetProcessTimes; CLOCK_PROCESS_CPUTIME_ID)"
+  }
+ },
+ "paralelo": 1,
+ "retomadas": [
+  {
+   "em": "2026-12-08T08:31:32-03:00",
+   "sha256_motor": "00e40657cada53516e31615b1cc042bab306b1d3f5f5597ff9ced65e3abf6050",
+   "hash_scripts_analise": "89d415ec6d73ac20ee0b3ec3f6e972286a04d688d0a8707c39c155bf07479a75",
+   "paralelo": 1
+  }
+ ]
+}
